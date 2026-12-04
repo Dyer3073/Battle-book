@@ -1557,6 +1557,140 @@ const buddyPassageShape = z.object({
   mosId: z.string().max(80).default(""),
 });
 
+/* ------------------------- Run Tracker state ------------------------- */
+// The tracker payload mixes member settings (written by
+// saveRunTrackerState) with server-advanced march progress (written
+// only by saveRun). These helpers are the single place that reads and
+// writes the payload so the two writers can never clobber each other.
+
+// Virtual march totals in meters — the same four routes the client
+// module (client/src/runtracker.ts MARCHES) publishes: Bataan
+// Memorial March 26.2 mi, the Crucible's 48 marching miles, Okinawa
+// end to end 106.6 km, Nijmegen Vierdaagse 160 km. Mirrored here only
+// so the server can judge completion; labels and sourcing live in the
+// client module.
+const MARCH_DISTANCE_M: Record<string, number> = {
+  bataan: 42164.81,
+  crucible: 77248.51,
+  okinawa: 106600,
+  nijmegen: 160000,
+};
+
+type RunTrackerPayload = {
+  units: "mi" | "km";
+  ghostMode: "off" | "standard" | "manual";
+  ghostSex: "male" | "female";
+  ghostAge: number;
+  manualPaceSecPerKm: number;
+  activeMarchId: string | null;
+  squadOptIn: boolean;
+  marchProgressM: Record<string, number>;
+  marchCompleted: Record<string, string>;
+};
+
+function parseRunTrackerPayload(raw: string): RunTrackerPayload {
+  const base: RunTrackerPayload = {
+    units: "mi",
+    ghostMode: "off",
+    ghostSex: "male",
+    ghostAge: 25,
+    manualPaceSecPerKm: 330,
+    activeMarchId: null,
+    squadOptIn: false,
+    marchProgressM: {},
+    marchCompleted: {},
+  };
+  try {
+    const p = JSON.parse(raw) as Record<string, unknown>;
+    if (p.units === "km") base.units = "km";
+    if (p.ghostMode === "standard" || p.ghostMode === "manual") base.ghostMode = p.ghostMode;
+    if (p.ghostSex === "female") base.ghostSex = "female";
+    if (typeof p.ghostAge === "number" && Number.isFinite(p.ghostAge)) {
+      base.ghostAge = Math.min(90, Math.max(17, Math.round(p.ghostAge)));
+    }
+    if (typeof p.manualPaceSecPerKm === "number" && Number.isFinite(p.manualPaceSecPerKm)) {
+      base.manualPaceSecPerKm = Math.min(1800, Math.max(120, Math.round(p.manualPaceSecPerKm)));
+    }
+    if (typeof p.activeMarchId === "string" && p.activeMarchId in MARCH_DISTANCE_M) {
+      base.activeMarchId = p.activeMarchId;
+    }
+    base.squadOptIn = p.squadOptIn === true;
+    if (p.marchProgressM && typeof p.marchProgressM === "object") {
+      for (const [k, v] of Object.entries(p.marchProgressM as Record<string, unknown>)) {
+        if (k in MARCH_DISTANCE_M && typeof v === "number" && Number.isFinite(v) && v >= 0) {
+          base.marchProgressM[k] = v;
+        }
+      }
+    }
+    if (p.marchCompleted && typeof p.marchCompleted === "object") {
+      for (const [k, v] of Object.entries(p.marchCompleted as Record<string, unknown>)) {
+        if (k in MARCH_DISTANCE_M && typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+          base.marchCompleted[k] = v;
+        }
+      }
+    }
+  } catch {
+    /* a corrupt payload reads as a fresh tracker, never an error */
+  }
+  return base;
+}
+
+async function loadRunTrackerRow(ctx: Ctx, profileId: number) {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.runTrackerStates)
+    .where(eq(schema.runTrackerStates.profileId, profileId))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+async function storeRunTrackerPayload(ctx: Ctx, profileId: number, payload: RunTrackerPayload): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const payloadJson = JSON.stringify(payload);
+  const existing = await loadRunTrackerRow(ctx, profileId);
+  if (existing) {
+    await db
+      .update(schema.runTrackerStates)
+      .set({ payloadJson, updatedAt: new Date() })
+      .where(eq(schema.runTrackerStates.id, existing.id));
+  } else {
+    await db.insert(schema.runTrackerStates).values({ profileId, payloadJson });
+  }
+}
+
+function parseRunPoints(routeJson: string): { lat: number; lon: number }[] {
+  try {
+    const parsed = JSON.parse(routeJson) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (p): p is { lat: number; lon: number } =>
+          !!p && typeof p === "object" && typeof (p as { lat?: unknown }).lat === "number" && typeof (p as { lon?: unknown }).lon === "number",
+      )
+      .map((p) => ({ lat: p.lat, lon: p.lon }));
+  } catch {
+    return [];
+  }
+}
+
+function parseRunSplits(splitsJson: string): { n: number; seconds: number }[] {
+  try {
+    const parsed = JSON.parse(splitsJson) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (s): s is { n: number; seconds: number } =>
+          !!s && typeof s === "object" && typeof (s as { n?: unknown }).n === "number" && typeof (s as { seconds?: unknown }).seconds === "number",
+      )
+      .map((s) => ({ n: s.n, seconds: s.seconds }));
+  } catch {
+    return [];
+  }
+}
+
+const saveRunResponse = z.object({ ok: z.literal(true), runId: z.number() });
+
 export const Actions = {
   /* ------------------------------ Profile ------------------------------ */
   getProfile: defineAction({
@@ -6804,6 +6938,310 @@ export const Actions = {
       }
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  /* ---------------------------- Run Tracker ---------------------------- */
+  // Fitness → Run Tracker. Runs are private to the owning profile:
+  // every handler resolves the profile server-side, no action accepts
+  // a profile id, and no other surface reads these rows. The one
+  // outward number is getSquadRunTotals — a combined mileage total
+  // per squad, summed only over members who opted in, with no
+  // per-member rows, routes, times, or locations.
+
+  listRuns: defineAction({
+    description:
+      "Lists the signed-in profile's own saved GPS runs, newest first, each with its stats, route points, splits, and — when Runner Navigation was used — the planned route, destination label, and planned distance. Private: only the owning profile's runs are ever returned.",
+    request: z.object({}),
+    response: z.object({
+      runs: z.array(
+        z.object({
+          id: z.number(),
+          startedAt: z.string(),
+          durationSec: z.number(),
+          distanceM: z.number(),
+          avgPaceSecPerKm: z.number().nullable(),
+          points: z.array(z.object({ lat: z.number(), lon: z.number() })),
+          splits: z.array(z.object({ n: z.number(), seconds: z.number() })),
+          plannedPoints: z.array(z.object({ lat: z.number(), lon: z.number() })),
+          destinationLabel: z.string().nullable(),
+          plannedDistanceM: z.number().nullable(),
+        }),
+      ),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) return { runs: [] };
+      const rows = await db
+        .select()
+        .from(schema.runs)
+        .where(eq(schema.runs.profileId, me.id))
+        .orderBy(desc(schema.runs.startedAt))
+        .limit(200);
+      return {
+        runs: rows.map((r) => ({
+          id: r.id,
+          startedAt: r.startedAt.toISOString(),
+          durationSec: r.durationSec,
+          distanceM: r.distanceM,
+          avgPaceSecPerKm: r.avgPaceSecPerKm,
+          points: parseRunPoints(r.routeJson),
+          splits: parseRunSplits(r.splitsJson),
+          plannedPoints: parseRunPoints(r.plannedRouteJson ?? "[]"),
+          destinationLabel: r.destinationLabel ?? null,
+          plannedDistanceM: r.plannedDistanceM ?? null,
+        })),
+      };
+    },
+  }),
+
+  saveRun: defineAction({
+    description:
+      "Saves one finished GPS run for the signed-in profile (start time, elapsed seconds, GPS distance in meters, the accepted route points, and per-split seconds), computes its average pace, and advances the profile's active virtual march by the run's distance, marking the march complete when its total is reached. When Runner Navigation was used, the planned pedestrian route, destination label, and planned distance are saved with the run — private to the profile, like the run itself.",
+    request: z.object({
+      startedAtMs: z.number().int().min(0).max(4102444800000),
+      durationSec: z.number().int().min(1).max(172800),
+      distanceM: z.number().min(0).max(500000),
+      points: z
+        .array(z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }))
+        .max(4000),
+      splits: z
+        .array(z.object({ n: z.number().int().min(1).max(500), seconds: z.number().min(0).max(172800) }))
+        .max(500),
+      plannedPoints: z
+        .array(z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }))
+        .max(4000)
+        .default([]),
+      destinationLabel: z.string().max(300).nullable().default(null),
+      plannedDistanceM: z.number().min(0).max(1000000).nullable().default(null),
+    }),
+    response: saveRunResponse,
+    async handler(ctx, args): Promise<z.infer<typeof saveRunResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first, then save a run.");
+      const avgPaceSecPerKm = args.distanceM >= 10 ? args.durationSec / (args.distanceM / 1000) : null;
+      // The march this run feeds: the profile's active march, when it
+      // is not already complete. Recorded on the run so a later delete
+      // can hand the miles back.
+      const stateRow = await loadRunTrackerRow(ctx, me.id);
+      const payload = stateRow ? parseRunTrackerPayload(stateRow.payloadJson) : null;
+      const activeMarch = payload?.activeMarchId ?? null;
+      const creditedMarch =
+        payload && activeMarch && !(activeMarch in payload.marchCompleted) && MARCH_DISTANCE_M[activeMarch]
+          ? activeMarch
+          : null;
+      const inserted = await db
+        .insert(schema.runs)
+        .values({
+          profileId: me.id,
+          startedAt: new Date(args.startedAtMs),
+          durationSec: args.durationSec,
+          distanceM: args.distanceM,
+          avgPaceSecPerKm,
+          routeJson: JSON.stringify(args.points),
+          splitsJson: JSON.stringify(args.splits),
+          marchId: creditedMarch,
+          plannedRouteJson: JSON.stringify(args.plannedPoints ?? []),
+          destinationLabel: args.destinationLabel ?? null,
+          plannedDistanceM: args.plannedDistanceM ?? null,
+        })
+        .returning({ id: schema.runs.id });
+      // Advance the credited march (server-owned payload fields).
+      if (payload && creditedMarch) {
+        const total = MARCH_DISTANCE_M[creditedMarch]!;
+        const next = (payload.marchProgressM[creditedMarch] ?? 0) + args.distanceM;
+        payload.marchProgressM[creditedMarch] = next;
+        if (next >= total) {
+          payload.marchCompleted[creditedMarch] = new Date(args.startedAtMs).toISOString().slice(0, 10);
+        }
+        await storeRunTrackerPayload(ctx, me.id, payload);
+      }
+      ctx.invalidateQueries();
+      return { ok: true, runId: inserted[0]?.id ?? 0 };
+    },
+  }),
+
+  deleteRun: defineAction({
+    description:
+      "Deletes one of the signed-in profile's own saved runs by id. A run that belongs to another profile is never touched. If the run's distance was credited to a virtual march, those miles come back off the march (and its completion is withdrawn if the total is no longer covered).",
+    request: z.object({ id: z.number().int().positive() }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first.");
+      const rows = await db
+        .select()
+        .from(schema.runs)
+        .where(and(eq(schema.runs.id, args.id), eq(schema.runs.profileId, me.id)))
+        .limit(1);
+      const run = rows[0];
+      if (run) {
+        await db.delete(schema.runs).where(eq(schema.runs.id, run.id));
+        if (run.marchId && MARCH_DISTANCE_M[run.marchId]) {
+          const stateRow = await loadRunTrackerRow(ctx, me.id);
+          if (stateRow) {
+            const payload = parseRunTrackerPayload(stateRow.payloadJson);
+            const total = MARCH_DISTANCE_M[run.marchId]!;
+            const next = Math.max(0, (payload.marchProgressM[run.marchId] ?? 0) - run.distanceM);
+            payload.marchProgressM[run.marchId] = next;
+            if (next < total) delete payload.marchCompleted[run.marchId];
+            await storeRunTrackerPayload(ctx, me.id, payload);
+          }
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  getRunTrackerState: defineAction({
+    description:
+      "Returns the signed-in profile's own Run Tracker state payload (unit preference, ghost-pace settings, active virtual march and its progress, squad mileage opt-in) plus lifetime totals computed from their saved runs: total meters, run count, longest run, and best average pace over runs of at least one mile.",
+    request: z.object({}),
+    response: z.object({
+      payloadJson: z.string(),
+      lifetimeDistanceM: z.number(),
+      runCount: z.number(),
+      longestRunM: z.number(),
+      bestPaceSecPerKm: z.number().nullable(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) {
+        return { payloadJson: "{}", lifetimeDistanceM: 0, runCount: 0, longestRunM: 0, bestPaceSecPerKm: null };
+      }
+      const row = await loadRunTrackerRow(ctx, me.id);
+      const runRows = await db
+        .select({ distanceM: schema.runs.distanceM, avgPaceSecPerKm: schema.runs.avgPaceSecPerKm })
+        .from(schema.runs)
+        .where(eq(schema.runs.profileId, me.id));
+      let lifetimeDistanceM = 0;
+      let longestRunM = 0;
+      let bestPaceSecPerKm: number | null = null;
+      for (const r of runRows) {
+        lifetimeDistanceM += r.distanceM;
+        if (r.distanceM > longestRunM) longestRunM = r.distanceM;
+        if (r.distanceM >= 1609.344 && r.avgPaceSecPerKm !== null) {
+          if (bestPaceSecPerKm === null || r.avgPaceSecPerKm < bestPaceSecPerKm) {
+            bestPaceSecPerKm = r.avgPaceSecPerKm;
+          }
+        }
+      }
+      return {
+        payloadJson: row?.payloadJson ?? "{}",
+        lifetimeDistanceM,
+        runCount: runRows.length,
+        longestRunM,
+        bestPaceSecPerKm,
+      };
+    },
+  }),
+
+  saveRunTrackerState: defineAction({
+    description:
+      "Saves the signed-in profile's own Run Tracker settings (unit preference, ghost-pace mode and its sex/age or manual pace, active virtual march, squad mileage opt-in). March progress and completions are server-owned and are preserved exactly as stored — a settings save can never rewind a march.",
+    request: z.object({ payloadJson: z.string().min(2).max(8000) }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first, then set up the tracker.");
+      const incoming = parseRunTrackerPayload(args.payloadJson);
+      const existingRow = await loadRunTrackerRow(ctx, me.id);
+      const existing = existingRow ? parseRunTrackerPayload(existingRow.payloadJson) : null;
+      const merged: RunTrackerPayload = {
+        ...incoming,
+        marchProgressM: existing?.marchProgressM ?? {},
+        marchCompleted: existing?.marchCompleted ?? {},
+      };
+      await storeRunTrackerPayload(ctx, me.id, merged);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  getSquadRunTotals: defineAction({
+    description:
+      "Returns, for each real squad the signed-in profile holds a seat in, the squad's combined lifetime mileage board: the total miles of members who opted in to share mileage (number only), how many members contribute, whether the signed-in profile is opted in, and the signed-in profile's own lifetime miles. Routes, times, locations, and per-member figures are never returned.",
+    request: z.object({}),
+    response: z.object({
+      squads: z.array(
+        z.object({
+          squadId: z.number(),
+          name: z.string(),
+          totalMiles: z.number(),
+          contributors: z.number(),
+          myOptedIn: z.boolean(),
+          myMiles: z.number(),
+        }),
+      ),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) return { squads: [] };
+      const myStateRow = await loadRunTrackerRow(ctx, me.id);
+      const myPayload = myStateRow ? parseRunTrackerPayload(myStateRow.payloadJson) : parseRunTrackerPayload("{}");
+      const lifetimeByProfile = new Map<number, number>();
+      const lifetimeOf = async (profileId: number): Promise<number> => {
+        const cached = lifetimeByProfile.get(profileId);
+        if (cached !== undefined) return cached;
+        const rows = await db
+          .select({ distanceM: schema.runs.distanceM })
+          .from(schema.runs)
+          .where(eq(schema.runs.profileId, profileId));
+        const total = rows.reduce((sum, r) => sum + r.distanceM, 0);
+        lifetimeByProfile.set(profileId, total);
+        return total;
+      };
+      const optInCache = new Map<number, boolean>();
+      const optedIn = async (profileId: number): Promise<boolean> => {
+        if (profileId === me.id) return myPayload.squadOptIn;
+        const cached = optInCache.get(profileId);
+        if (cached !== undefined) return cached;
+        const row = await loadRunTrackerRow(ctx, profileId);
+        const value = row ? parseRunTrackerPayload(row.payloadJson).squadOptIn : false;
+        optInCache.set(profileId, value);
+        return value;
+      };
+      const myMiles = (await lifetimeOf(me.id)) / 1609.344;
+      const mySeats = await db
+        .select()
+        .from(schema.squadMemberships)
+        .where(eq(schema.squadMemberships.profileId, me.id));
+      const boards: { squadId: number; name: string; totalMiles: number; contributors: number; myOptedIn: boolean; myMiles: number }[] = [];
+      for (const seat of mySeats) {
+        const squadRows = await db.select().from(schema.squads).where(eq(schema.squads.id, seat.squadId));
+        const squad = squadRows[0];
+        if (!squad || squad.kind !== "squad") continue;
+        const roster = await db
+          .select()
+          .from(schema.squadMemberships)
+          .where(eq(schema.squadMemberships.squadId, squad.id));
+        let totalM = 0;
+        let contributors = 0;
+        const seenProfiles = new Set<number>();
+        for (const member of roster) {
+          if (member.profileId === null || seenProfiles.has(member.profileId)) continue;
+          seenProfiles.add(member.profileId);
+          if (await optedIn(member.profileId)) {
+            totalM += await lifetimeOf(member.profileId);
+            contributors += 1;
+          }
+        }
+        boards.push({
+          squadId: squad.id,
+          name: squad.name,
+          totalMiles: totalM / 1609.344,
+          contributors,
+          myOptedIn: myPayload.squadOptIn,
+          myMiles,
+        });
+      }
+      return { squads: boards };
     },
   }),
 } satisfies ActionsModule;

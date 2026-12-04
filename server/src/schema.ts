@@ -1046,3 +1046,66 @@ export const homePins = sqliteTable("home_pins", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// Run Tracker (Fitness → Run Tracker): the member's GPS runs and the
+// tracker's per-profile game state. Same trust model as the Nutrition
+// tracker: every row carries the owning profile's id, resolved
+// server-side from the signed-in profile; no action accepts a profile
+// id, and a run's route/times NEVER render on any squad, buddy, feed,
+// or check-in surface. The single outward number is the squad mileage
+// board: a squad total sums ONLY the lifetime miles of members whose
+// own tracker state carries squadOptIn = true (default off), and the
+// board returns the combined total and the contributor count — never
+// a per-member row, a route, a time, or a location.
+export const runs = sqliteTable("runs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  profileId: integer("profile_id").notNull(),
+  // When the run started (the runner's own clock, from the device).
+  startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+  durationSec: integer("duration_sec").notNull(),
+  distanceM: real("distance_m").notNull(),
+  // Server-computed from duration/distance; null for a zero-distance
+  // run (a saved timer-only track with no accepted GPS points).
+  avgPaceSecPerKm: real("avg_pace_sec_per_km"),
+  // JSON array of { lat, lon } — the accepted GPS track, thinned by
+  // the tracker's accuracy/jump filters before it is ever sent.
+  routeJson: text("route_json").notNull().default("[]"),
+  // JSON array of { n, seconds } — one entry per completed split
+  // (per mile or per kilometer, per the profile's unit preference at
+  // the time of the run).
+  splitsJson: text("splits_json").notNull().default("[]"),
+  // The virtual march this run's distance was credited to (the
+  // profile's active march at save time), or null when no march was
+  // active or it was already complete. Recorded so deleting the run
+  // can hand the miles back — march progress always derives from the
+  // runs that are actually saved.
+  marchId: text("march_id"),
+  // Runner Navigation (Dec 4, 2026): the planned pedestrian route the
+  // runner followed, stored only when navigation was used. Same
+  // privacy as routeJson — private to the owning profile, never
+  // rendered on any squad/buddy/feed surface.
+  plannedRouteJson: text("planned_route_json").notNull().default("[]"),
+  destinationLabel: text("destination_label"),
+  plannedDistanceM: real("planned_distance_m"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// One row per profile: the Run Tracker's settings + game state as one
+// JSON payload — { units, ghostMode, ghostSex, ghostAge,
+// manualPaceSecPerKm, activeMarchId, squadOptIn } are the member's own
+// settings (written by saveRunTrackerState), while marchProgressM and
+// marchCompleted are advanced ONLY by the server when a run is saved
+// (saveRunTrackerState preserves them verbatim, so a settings save can
+// never rewind a march). March distances are fixed reference data in
+// the client module; the server mirrors the four totals solely to
+// judge completion.
+export const runTrackerStates = sqliteTable("run_tracker_states", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  profileId: integer("profile_id").notNull(),
+  payloadJson: text("payload_json").notNull().default("{}"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
