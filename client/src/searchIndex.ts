@@ -98,6 +98,7 @@ import { ROTC_SECTION } from "./rotc";
 import { CHANNELS_SECTION } from "./channels";
 import { VOLUNTEER_CHECKLIST_LABEL, VOLUNTEER_READINESS, VOLUNTEER_SECTION } from "./volunteer";
 import { PME_SECTION } from "./pme";
+import { CPL_COURSE_TILE, CPL_SEARCH_KEYWORDS } from "./cplcourse";
 import { RELIEF_SECTION } from "./relief";
 import { CHAPLAINS_SECTION } from "./chaplains";
 import { HONORS_SECTION } from "./honors";
@@ -1844,6 +1845,27 @@ function buildIndex(): SearchHit[] {
       "pme professional military education epme leadership school leadership schools corporals course sergeants school lcpl seminar lance corporal seminar leading marines marinenet blc alc slc mlc basic leader course senior enlisted academy airman leadership school nco academy snco academy lams cpo academy chief petty officer academy selc fldc ildc aldc pmk-ee cornerstone ejpme schoolhouse promotion course distance education resident course",
   });
 
+  // Corporals Course Study Library (Dec 4, 2026) — keyword recall
+  // hits for the study entries and the NCO Creed: each guide's
+  // signature terms (codes, MCDP 1's friction, the Gary Stein case,
+  // MAGTF, BAMCIS) sit past the 220-char summary clip on the
+  // PACK_SECTIONS hits above, so each entry also carries a
+  // keywords hit landing on the SAME tile and card. Titles match
+  // the entry names exactly.
+  for (const e of CPL_COURSE_TILE.entries) {
+    const kw = CPL_SEARCH_KEYWORDS[e.id];
+    if (!kw) continue;
+    out.push({
+      section: "PME & Leadership Schools",
+      view: "pme",
+      title: e.name,
+      summary: clip(e.summary),
+      anchor: CPL_COURSE_TILE.label,
+      branch: "Marine Corps",
+      keywords: kw,
+    });
+  }
+
   // Red-Team Gap Fills — keyword recall hits (the OPSEC / phrase-card
   // precedent): these cards' key terms sit past the 220-char summary
   // clip, so each also carries a keywords hit landing on the SAME
@@ -1941,7 +1963,21 @@ function buildIndex(): SearchHit[] {
   return out;
 }
 
-export const SEARCH_INDEX: SearchHit[] = buildIndex();
+// The index is built LAZILY, on first use, never at module load
+// (boot fix, Dec 4, 2026): buildIndex() walks every data module in
+// the book — thousands of hits with per-hit string work. Running it
+// eagerly meant the phone paid that whole cost inside the bundle's
+// first evaluation, before React could paint anything; on a slower
+// phone webview the shell's loading screen cleared and the page sat
+// on a black screen until evaluation finished — or never finished.
+// Global Search, Battle Buddy, and the Discover carousel all reach
+// the index through getSearchIndex(), after the shell has painted.
+let cachedSearchIndex: SearchHit[] | null = null;
+
+export function getSearchIndex(): SearchHit[] {
+  if (!cachedSearchIndex) cachedSearchIndex = buildIndex();
+  return cachedSearchIndex;
+}
 
 export type SearchGroup = { section: string; hits: SearchHit[] };
 
@@ -2023,7 +2059,7 @@ function scoreHits(
   const partnerBranch = opts?.partnerBranch ? normalizeBranch(opts.partnerBranch) : null;
 
   const scored: { hit: SearchHit; tier: number; idx: number }[] = [];
-  SEARCH_INDEX.forEach((hit, idx) => {
+  getSearchIndex().forEach((hit, idx) => {
     const title = hit.title.toLowerCase();
     const summary = hit.summary.toLowerCase();
     const keywords = hit.keywords ?? "";

@@ -14,7 +14,7 @@
 // asker's track allowlist before grounding, so this filter is the
 // first of two gates, not the only one.
 
-import { SEARCH_INDEX } from "./searchIndex";
+import { getSearchIndex } from "./searchIndex";
 import { SPOUSE_HUB_GROUPS } from "./spousehub";
 import { ALL_MOS_ENTRIES } from "./data";
 
@@ -121,7 +121,7 @@ function buildDocs(): Doc[] {
   // Global Search index — every section at entry level. Library hits
   // are rebuilt below from the entries themselves (per-track text), so
   // they are skipped here.
-  for (const hit of SEARCH_INDEX) {
+  for (const hit of getSearchIndex()) {
     if (hit.section === "MOS Library" || hit.section === "Spouse Hub") continue;
     out.push({
       section: hit.section,

@@ -303,6 +303,8 @@ type JoiningSource,
 type OfficerEntry,
 } from "./joining";
 import { GlobalSearch } from "./GlobalSearch";
+import { DiscoverCarousel } from "./DiscoverCarousel";
+import { RecruitingVideoCard } from "./RecruitingVideo";
 import { PartnersView } from "./PartnersView";
 import { SongsView } from "./SongsView";
 import { SpecOpsView } from "./SpecOpsView";
@@ -1208,7 +1210,7 @@ export function App() {
           <SafeAreaTopScrim backgroundColor="var(--bg)" />
           <main className="mx-auto w-full max-w-3xl px-4 pt-4">
             {sv === "home" && (
-              <SpouseHomeView profile={profile} go={setView} onSwitchProfile={() => setSignedOut(true)} openPinned={openPinnedItem} pinViews={spouseViews} />
+              <SpouseHomeView profile={profile} go={setView} onSwitchProfile={() => setSignedOut(true)} openPinned={openPinnedItem} pinViews={spouseViews} onSearchHit={handleSearchHit} />
             )}
             {sv === "spousehub" && <SpouseHubView profile={profile} go={setView} />}
             {sv === "spouseconnect" && <SpouseConnectView profile={profile} />}
@@ -4042,6 +4044,13 @@ function StartHereView({
 
       <ThemePanel profile={profile} />
 
+      {/* Recruiting video (Dec 4, 2026): the visitor's own branch's
+          current flagship recruiting film, right on the Start Here
+          home page — click-to-play facade, honest offline placeholder,
+          data and sourcing in recruitingVideos.ts. Renders nothing
+          until a branch of interest is set. */}
+      <RecruitingVideoCard branch={profile.branch} />
+
       {/* Pinned row (Pin to Home, Nov 10, 2026): Start Here's grid
           accommodates the row without forcing — it sits between the
           profile header and the area doors, filtered to the future
@@ -5703,6 +5712,12 @@ function HomeView({
           </span>
         </span>
       </button>
+      {/* Discover (Dec 4, 2026): the rotating showcase — one item
+          from anywhere in the book at a time, 8 seconds each, mixed
+          across sections, tap to open it where it lives. The pool
+          derives from the global search index (discover.ts) and the
+          taps ride the same onSearchHit handler search uses. */}
+      <DiscoverCarousel id="discover-home" profile={profile} onNavigate={onSearchHit} />
       <WhatChangedCard profile={profile} go={go} />
       <section aria-label="Your profile" className="rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-5">
         <MastheadBand />
@@ -15896,6 +15911,37 @@ function TraditionCard({ entry }: { entry: TraditionItem }) {
         <p className="mt-1 text-sm font-semibold text-[var(--dim)]">{entry.labelNote}</p>
       ) : null}
       <p className="mt-1 text-base text-[var(--text)]">{entry.summary}</p>
+      {entry.paras ? (
+        <figure className="mt-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface2)] px-4 py-5 sm:px-8">
+          <div className="flex items-center justify-center gap-4">
+            {(() => {
+              const chev = insigniaFor("Marine Corps", "enlisted", "E-4", "Cpl");
+              return chev ? (
+                <>
+                  <span className="w-14 shrink-0 sm:w-16" aria-hidden="true">
+                    <InsigniaArt art={chev.art} />
+                  </span>
+                  <figcaption className="font-display text-center text-2xl font-bold tracking-widest text-[var(--text)]">
+                    NCO CREED
+                  </figcaption>
+                  <span className="w-14 shrink-0 sm:w-16" aria-hidden="true">
+                    <InsigniaArt art={chev.art} />
+                  </span>
+                </>
+              ) : (
+                <figcaption className="font-display text-center text-2xl font-bold tracking-widest text-[var(--text)]">
+                  NCO CREED
+                </figcaption>
+              );
+            })()}
+          </div>
+          {entry.paras.map((p) => (
+            <p key={p.slice(0, 40)} className="mx-auto mt-4 max-w-prose text-center text-base leading-relaxed text-[var(--text)]">
+              {p}
+            </p>
+          ))}
+        </figure>
+      ) : null}
       {entry.bullets ? (
         <ul className="mt-2 list-disc space-y-1 pl-5">
           {entry.bullets.map((b) => (
@@ -19033,12 +19079,14 @@ function SpouseHomeView({
   onSwitchProfile,
   openPinned,
   pinViews,
+  onSearchHit,
 }: {
   profile: Profile;
   go: (v: View) => void;
   onSwitchProfile: () => void;
   openPinned: (pin: PinItem) => void;
   pinViews: readonly string[];
+  onSearchHit: (hit: SearchHit) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const openCards: { view: View; title: string; blurb: string }[] = [
@@ -19145,6 +19193,16 @@ function SpouseHomeView({
 
       <div className="mt-4">
         <WhatChangedCard profile={profile} go={go} />
+      </div>
+
+      {/* Discover (Dec 4, 2026): the same rotating showcase as the
+          member Home, scoped to the spouse shell — slides are
+          limited to the shell's view whitelist (pinViews) and the
+          household's branches, and taps ride onSearchHit. Wrapped
+          for the spouse Home's mt-4 rhythm; the member Home carries
+          the carousel's own mb-4 spacing. */}
+      <div className="mt-4">
+        <DiscoverCarousel id="discover-spouse-home" profile={profile} onNavigate={onSearchHit} allowedViews={pinViews} />
       </div>
 
       {/* Pinned row (Pin to Home, Nov 10, 2026): the spouse profile's

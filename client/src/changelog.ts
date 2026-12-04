@@ -58,6 +58,56 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 4, 2026 — Recruiting videos on Start Here ─────────────
+  {
+    id: "wc-recruiting-videos-start-here",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 23, 45, 0),
+    tag: "NEW",
+    title: "Your branch's recruiting film, right on Start Here",
+    line: "Start Here now carries the recruiting video of the branch you're looking at, near the top of the page, from that service's own YouTube channel: the Army's “Be All You Can Be” brand trailer, the Marines' “Battles Won: Anthem,” the Navy's “Never” (Forged by the Sea), the Air Force's “Own the Sky,” and the trailer for the Space Force's “Always Above.” Nothing loads until you tap play, a “Watch on YouTube” link sits under every film, and offline the card says plainly that the video needs a connection. One honest exception: the Coast Guard's current “Protect. Defend. Save.” campaign runs as short videos on its own site rather than one flagship YouTube film, so its card links to GoCoastGuard.com instead of embedding a substitute.",
+    view: "starthere", openIn: ["future"],
+  },
+
+  // ── Dec 4, 2026 — Discover: the Home rotating showcase ────────
+  {
+    id: "wc-discover-carousel",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 23, 30, 0),
+    tag: "NEW",
+    title: "Discover — a rotating showcase on Home",
+    line: "Home gains a Discover card that cycles through the whole book one item at a time — a Corporals Course guide, then the VA home loan, then a knot, a rank, a benefit — eight seconds each, mixed across sections, with Back and Next buttons (and swipe) for anything you missed. Tap a slide and you land exactly where it lives, the same landing a search result gives you. The pool is drawn from the book's own search index, scoped to your household's branches, and pauses when you touch it, when the app goes to the background, or when your device asks for reduced motion. On the spouse Home the rotation only shows sections the spouse shell opens.",
+    view: "home", openIn: MS,
+  },
+
+  // ── Dec 4, 2026 — Corporals Course Study Library, complete ─────
+  {
+    id: "wc-cpl-course-study-library-complete",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 22, 0, 0),
+    tag: "IMPROVED",
+    title: "Corporals Course Study Library — complete: all nineteen student guides",
+    line: "The last six guides of the course join the Study Library in PME & Leadership Schools, completing the set: Keeper of Traditions (the NCO sword and guidon manuals, Mess Night and its order of toasts), Philosophy of Combat Conditioning (the CCP, Semper Fit, MyPlate, and injury prevention), Operational Culture (the Five Dimensions), Introduction to Professional Communication (mind mapping, the nine-element outline, and the FOCUS principles), and the two administration guides — Junior Enlisted Performance Evaluation System and The Promotion System — carrying JEPES, the four PES components, Command Input bands, cutting scores, and the meritorious and regular TIG/TIS tables — with Table 2's Sergeant TIS shown at the current 30 months (MARADMIN 612/19), superseding the 24 months in the guide's July 2021 printing. Search “JEPES”, “cutting score”, “Mess Night”, “NCO sword”, “MyPlate”, or “FOCUS” and you land on the right study entry.",
+    view: "pme", openIn: MS,
+  },
+
+  // ── Dec 4, 2026 — Corporals Course Study Library ───────────────
+  {
+    id: "wc-cpl-course-study-library",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 20, 0, 0),
+    tag: "NEW",
+    title: "Corporals Course Study Library — the course's own student guides, as study entries",
+    line: "PME & Leadership Schools gains a Marine Corps tile built from the Corporals Course's actual student guides: thirteen lessons — Foundations of Marine Corps Leadership, Career Progression, Combat and Operational Stress Control, Interact with Social Media (the Gary Stein case), Introduction to Warfighting (MCDP 1 and friction), Irregular Warfare, Land Navigation, Tactical Communication, Operations I–III, Marine Corps Organization and the MAGTF, and Joint Operations — each keyed by its printed guide code (CPL-LDR-2401A through CPL-WRFG-2424A) with its learning outcome, section structure, and study notes in the guide's own language. Search any guide code, “friction”, “Gary Stein”, “BAMCIS”, or “MAGTF” and you land on the right entry.",
+    view: "pme", openIn: MS,
+  },
+
+  // ── Dec 4, 2026 — The NCO Creed ────────────────────────────────
+  {
+    id: "wc-nco-creed",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 19, 0, 0),
+    tag: "NEW",
+    title: "The NCO Creed — typeset as a ceremonial card, word for word",
+    line: "The Marine Corps' NCO Creed now lives in the book two ways, neither of them a photograph: as a polished ceremonial card in Traditions & Lore — corporal chevrons flanking the title, the three paragraphs set clean — and as the lead entry of the new Corporals Course Study Library in PME & Leadership Schools, where the course that carries it teaches. Search “NCO Creed” from anywhere in the book.",
+    view: "traditions", openIn: M,
+  },
+
   // ── Dec 4, 2026 — Run Tracker heading clipped ───────────────────
   {
     id: "wc-run-tracker-heading",
