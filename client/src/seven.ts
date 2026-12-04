@@ -40,6 +40,14 @@ export type PackEntry = {
   links: RefLink[];
   /** Short source line for the Binder trust stamp. */
   source: string;
+  /** Cross-link to the matching Rank Detail Sheet (rankdetail.ts
+   * key, branch|category|grade|abbr). Renders as an in-app door in
+   * PackEntryCard only when the host view passes a rank-sheet
+   * opener — the member shell does; the spouse shell does not,
+   * because Rank Charts is a member-only view. */
+  rankSheetKey?: string;
+  /** Short label for that door, e.g. "the Cpl rank sheet". */
+  rankSheetLabel?: string;
 };
 
 export type PackTile = {

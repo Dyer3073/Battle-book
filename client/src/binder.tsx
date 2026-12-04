@@ -66,6 +66,7 @@ export const BINDER_SECTIONS: { key: string; label: string }[] = [
   { key: "homeloan", label: "VA Home Loan Center" },
   { key: "ribbons", label: "Awards & Ribbon Rack" },
   { key: "deployment", label: "Family Care Plan & Deployment Readiness" },
+  { key: "volunteer", label: "Volunteer for Deployment" },
   { key: "clearance", label: "Security Clearances" },
   { key: "kids", label: "Kids & Schools" },
   { key: "travelhq", label: "Travel, Space-A & Lodging" },

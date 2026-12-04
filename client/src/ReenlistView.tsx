@@ -26,6 +26,22 @@ import { CardTools } from "./binder";
 import { HubBackButton, HubSearch, HubTileGrid } from "./HubTiles";
 import { FlagBox, LinkChips, SectionHead } from "./NewSections";
 import { ScopeToggle, ShowEverythingFooter, useSectionScope } from "./scope";
+import { anchorSlug } from "./paths";
+import {
+BEFORE_YOU_SIGN,
+CHECKLIST_ID,
+CHECKLIST_INTRO,
+CHECKLIST_TILE,
+CHECKLIST_TITLE,
+CHECKLIST_WHO,
+REENLIST_INTRO,
+REENLIST_STANDING,
+REENLIST_TILES,
+type ReenCrossLink,
+type ReenEntry,
+type ReenTable,
+type ReenViewKey,
+} from "./reenlist";
 
 /** Tile key → the branch(es) the tile belongs to (rule 19). Tiles
  * absent from this map are universal (Read This First, SRB structure,
@@ -37,22 +53,6 @@ const REENLIST_TILE_BRANCHES: Record<string, string[]> = {
   daf: ["Air Force", "Space Force"],
   cg: ["Coast Guard"],
 };
-import { anchorSlug } from "./paths";
-import {
-  BEFORE_YOU_SIGN,
-  CHECKLIST_ID,
-  CHECKLIST_INTRO,
-  CHECKLIST_TILE,
-  CHECKLIST_TITLE,
-  CHECKLIST_WHO,
-  REENLIST_INTRO,
-  REENLIST_STANDING,
-  REENLIST_TILES,
-  type ReenCrossLink,
-  type ReenEntry,
-  type ReenTable,
-  type ReenViewKey,
-} from "./reenlist";
 
 const ALL_TILES = [
   ...REENLIST_TILES.map((t) => ({ key: t.key, label: t.label, sub: t.tileSub })),

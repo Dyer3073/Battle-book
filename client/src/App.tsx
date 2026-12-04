@@ -4,12 +4,12 @@ import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { OfflineQueuedError } from "./offlineCore";
 import {
-  CHANGELOG,
-  LATEST_CHANGE_AT,
-  changelogByDate,
-  unseenChangeCount,
-  useChangelogSeen,
-  type ShellTrack,
+CHANGELOG,
+LATEST_CHANGE_AT,
+changelogByDate,
+unseenChangeCount,
+useChangelogSeen,
+type ShellTrack,
 } from "./changelog";
 import battleBookIcon from "./assets/battle-book-icon.webp";
 import battleBookLogo from "./assets/battle-book-logo.webp";
@@ -23,6 +23,7 @@ import { HubBackButton, HubSearch, HubTileGrid } from "./HubTiles";
 import FitnessCalcView from "./FitnessCalcView";
 import { ExerciseLibraryView, StretchingView, WarmupView, type FitKind } from "./FitnessDepth";
 import { NutritionView, type NutFocus } from "./NutritionView";
+import { RunTrackerView } from "./RunTrackerView";
 import { PLAN_LINKS, exerciseById } from "./exercises";
 import { SERVICE_THEMES, branchKeyOf } from "./theming";
 import { BinderCover, JobLayerBlock, MastheadEmblem, ThemePanel } from "./ThemeBits";
@@ -313,6 +314,7 @@ import { CalculatorsView } from "./CalculatorsView";
 import { CommissioningView } from "./CommissioningView";
 import { PackSectionView } from "./SevenSections";
 import { COOL_SECTION } from "./cool";
+import { PME_SECTION } from "./pme";
 import { ASSIGNMENTS_SECTION } from "./assignments";
 import { EVALS_SECTION } from "./evals";
 import { FEDJOBS_SECTION } from "./fedjobs";
@@ -320,6 +322,7 @@ import { TSP_SECTION } from "./tsp";
 import { PARENTS_SECTION } from "./parents";
 import { ROTC_SECTION } from "./rotc";
 import { CHANNELS_SECTION } from "./channels";
+import { VolunteerView } from "./VolunteerView";
 import { RELIEF_SECTION } from "./relief";
 import { CHAPLAINS_FUTURE_SECTION, CHAPLAINS_SECTION } from "./chaplains";
 import { HONORS_SECTION } from "./honors";
@@ -431,19 +434,19 @@ type OnBaseCategory,
 type TopicDef,
 } from "./installation";
 import {
-  APP_HARVEST,
-  BASIS_LEGEND,
-  HARVEST_TOPICS,
-  HUBS,
-  INSTALL_RULE,
-  MYPAY_WARNING,
-  UNIVERSAL_APPS,
-  harvestCoverage,
-  hubAriaLabel,
-  hubForSlug,
-  type HarvestTopicId,
-  type Hub,
-  type UniversalApp,
+APP_HARVEST,
+BASIS_LEGEND,
+HARVEST_TOPICS,
+HUBS,
+INSTALL_RULE,
+MYPAY_WARNING,
+UNIVERSAL_APPS,
+harvestCoverage,
+hubAriaLabel,
+hubForSlug,
+type HarvestTopicId,
+type Hub,
+type UniversalApp,
 } from "./installationApps";
 import {
 ALL_WEAPON_SYSTEMS,
@@ -507,7 +510,7 @@ type Profile = NonNullable<ApiResponse<typeof api, "getProfile">["profile"]>;
 type Story = ApiResponse<typeof api, "getNews">["stories"][number];
 type Contribution = ApiResponse<typeof api, "listContributions">["contributions"][number];
 type PlanResult = ApiResponse<typeof api, "generatePlan">;
-type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged";
+type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "volunteer" | "pme" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged";
 type MemberStory = ApiResponse<typeof api, "listWarStories">["stories"][number];
 type MemberTribute = ApiResponse<typeof api, "listTributes">["tributes"][number];
 type MemberMentor = ApiResponse<typeof api, "listMentors">["mentors"][number];
@@ -1180,13 +1183,13 @@ export function App() {
     const isSurvivingSpouse = profile.familyStatus === SURVIVING_SPOUSE_FAMILY_STATUS;
     const spouseViews: View[] = [
       "home", "spousehub", "spouseconnect", "benefits", "deals", "mailcall",
-      "family", "pcs", "care", "states", "binder", "buddy", "lingo", "trails", "installation", "emergency", "rights", "deployment", "homeloan", "partners", "songs", "kids", "travelhq", "taxes", "voting", "healthhq", "components", "reenlist", "first30", "commissioning", "cool", "assignments", "fedjobs", "tsp", "channels", "relief", "paycharts", "chaplains", "honors", "oconus", "nutrition", "calculators", "emergencydeck", "firstyear", "ides", "clepjst", "housing", "carbuying", "opsec", "giveback", "spousework", "caregiver", "germany", "credit", "generalorders", "retireewear", "whatchanged", "more",
+      "family", "pcs", "care", "states", "binder", "buddy", "lingo", "trails", "installation", "emergency", "rights", "deployment", "volunteer", "pme", "homeloan", "partners", "songs", "kids", "travelhq", "taxes", "voting", "healthhq", "components", "reenlist", "first30", "commissioning", "cool", "assignments", "fedjobs", "tsp", "channels", "relief", "paycharts", "chaplains", "honors", "oconus", "nutrition", "calculators", "emergencydeck", "firstyear", "ides", "clepjst", "housing", "carbuying", "opsec", "giveback", "spousework", "caregiver", "germany", "credit", "generalorders", "retireewear", "whatchanged", "more",
       ...(isSurvivingSpouse ? (["retirement", "education", "wallofhonor"] as View[]) : []),
     ];
     const sv: View = spouseViews.includes(view) ? view : "home";
     const spouseActive = (key: View): boolean => {
       if (key === "home") return sv === "home";
-      if (key === "more") return sv === "more" || sv === "deals" || sv === "family" || sv === "pcs" || sv === "care" || sv === "states" || sv === "binder" || sv === "buddy" || sv === "lingo" || sv === "trails" || sv === "installation" || sv === "emergency" || sv === "rights" || sv === "deployment" || sv === "homeloan" || sv === "partners" || sv === "songs" || sv === "kids" || sv === "travelhq" || sv === "taxes" || sv === "voting" || sv === "healthhq" || sv === "components" || sv === "reenlist" || sv === "first30" || sv === "emergencydeck" || sv === "firstyear" || sv === "commissioning" || sv === "cool" || sv === "assignments" || sv === "fedjobs" || sv === "tsp" || sv === "channels" || sv === "relief" || sv === "paycharts" || sv === "chaplains" || sv === "honors" || sv === "oconus" || sv === "nutrition" || sv === "calculators" || sv === "ides" || sv === "clepjst" || sv === "housing" || sv === "carbuying" || sv === "opsec" || sv === "giveback" || sv === "spousework" || sv === "caregiver" || sv === "germany" || sv === "credit" || sv === "generalorders" || sv === "retireewear" || sv === "whatchanged" || sv === "retirement" || sv === "education" || sv === "wallofhonor";
+      if (key === "more") return sv === "more" || sv === "deals" || sv === "family" || sv === "pcs" || sv === "care" || sv === "states" || sv === "binder" || sv === "buddy" || sv === "lingo" || sv === "trails" || sv === "installation" || sv === "emergency" || sv === "rights" || sv === "deployment" || sv === "volunteer" || sv === "pme" || sv === "homeloan" || sv === "partners" || sv === "songs" || sv === "kids" || sv === "travelhq" || sv === "taxes" || sv === "voting" || sv === "healthhq" || sv === "components" || sv === "reenlist" || sv === "first30" || sv === "emergencydeck" || sv === "firstyear" || sv === "commissioning" || sv === "cool" || sv === "assignments" || sv === "fedjobs" || sv === "tsp" || sv === "channels" || sv === "relief" || sv === "paycharts" || sv === "chaplains" || sv === "honors" || sv === "oconus" || sv === "nutrition" || sv === "calculators" || sv === "ides" || sv === "clepjst" || sv === "housing" || sv === "carbuying" || sv === "opsec" || sv === "giveback" || sv === "spousework" || sv === "caregiver" || sv === "germany" || sv === "credit" || sv === "generalorders" || sv === "retireewear" || sv === "whatchanged" || sv === "retirement" || sv === "education" || sv === "wallofhonor";
       return sv === key;
     };
 
@@ -1226,6 +1229,10 @@ export function App() {
               <SongsView focusAnchor={pendingAnchor} focusCard={pendingCard} goPartners={() => setView("partners")} />
             )}
             {sv === "deployment" && <DeploymentView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
+            {sv === "volunteer" && <VolunteerView focusAnchor={pendingAnchor} focusCard={pendingCard} track="spouse" />}
+            {sv === "pme" && (
+              <PackSectionView section={PME_SECTION} focusAnchor={pendingAnchor} focusCard={pendingCard} track="spouse" />
+            )}
             {sv === "kids" && <KidsView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
             {sv === "travelhq" && <TravelHqView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
             {sv === "taxes" && <TaxesView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
@@ -1444,7 +1451,15 @@ export function App() {
           />
         )}
         {view === "ranks" && (
-          <RankChartsView rankFocus={rankFocus} onRankFocusHandled={() => setRankFocus(null)} onDrill={() => openTrainer("rank")} />
+          <RankChartsView
+            rankFocus={rankFocus}
+            onRankFocusHandled={() => setRankFocus(null)}
+            onDrill={() => openTrainer("rank")}
+            onOpenPme={(name) => {
+              setView("pme");
+              setPendingCard(name);
+            }}
+          />
         )}
         {view === "trainers" && (
           <TrainersView
@@ -1486,6 +1501,16 @@ export function App() {
         {view === "homeloan" && <HomeLoanView />}
         {view === "ribbons" && <RibbonsView profileBranch={profile.branch} focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "deployment" && <DeploymentView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
+        {view === "volunteer" && <VolunteerView focusAnchor={pendingAnchor} focusCard={pendingCard} track="member" />}
+        {view === "pme" && (
+          <PackSectionView
+            section={PME_SECTION}
+            focusAnchor={pendingAnchor}
+            focusCard={pendingCard}
+            track="member"
+            onOpenRankSheet={openRankSheet}
+          />
+        )}
         {view === "clearance" && <ClearanceView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "kids" && <KidsView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "travelhq" && <TravelHqView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
@@ -2084,6 +2109,8 @@ const MORE_SECTIONS: { key: View; name: string; blurb: string; icon: NavIconName
   { key: "homeloan", name: "VA Home Loan Center", blurb: "The COE, entitlement explained plain (basic $36,000/$144,000, bonus/second-tier, restoration), the funding fee exactly as VA publishes it (chart effective April 7, 2023 — 2.15%/3.30% under 5% down, IRRRL 0.50%, all five exemption categories verbatim including active-duty Purple Heart), the second-tier worked example recomputed on the FHFA 2026 baseline ($832,750 → $108,187.50 remaining → $432,750 max no-down), the loan rules, and VA's own warnings. No lenders, no rates, no affordability advice", icon: "home" },
   { key: "ribbons", name: "Awards & Ribbon Rack", blurb: "Pick your awards and the rack lines up in your branch's official precedence — Army 86, USMC 61, Navy 65 (article text wins over the graphic chart), Air Force 91, Space Force follows DAF, Coast Guard personal decorations by name only (numbering unverified in the manual's extraction). The finder carries 52 confirmed entries from TIOH and the manuals plus index-only entries stamped DESCRIPTION NOT CONFIRMED; the USMC Inherent Resolve position stays unslotted; vendors are labeled commercial with their verified search patterns — and one parked look-alike domain is deliberately never linked", icon: "flag" },
   { key: "deployment", name: "Family Care Plan & Deployment Readiness", blurb: "DoDI 1342.19 plus your service's own rule: Army DA 5304 counseling → DA 5305 on the 30/60-day clock, USMC MCO 1740.13D (broader than DoD — ALL members with dependents validate, system of record MCTFS/MOL), Navy OPNAVINST 1740.4E, DAFI 36-2908/Form 357 — and the Coast Guard's negative finding printed as found: no standalone CG FCP instruction or form verified. Plus the 32-item pre-deployment checklist, checkable and Binder-savable, with the DFAS Family Separation Allowance conflict printed ($300 current page vs. $250 older FAQ — verify on your LES)", icon: "tent" },
+  { key: "volunteer", name: "Volunteer for Deployment", blurb: "Getting on a deployment or active-duty tour on purpose: the kinds of opportunities (mobilization, ADOS, Individual Augmentee–style billets, attaching to a deploying unit), the five steps as they actually run (readiness green → the official board → S-1/chain of command → orders → pre-deployment admin), an 8-item readiness checklist that saves to your profile, and the official board per branch — MARFORRES Active Billets and the RAP-3 ADOS program with MROWS for Marines (deepest), Tour of Duty in MOBCOP and the G1 MOB Volunteer list for the Army, MyNavy HR's PERS-46 and the IAMM/GSA/OSA family for the Navy, VRS on ARCNet via AFPC Secure/myFSS for Air Force & Space Force (no public VRS link exists — printed as a flag, never guessed), and Direct Access Mobilization with Surge Staffing and the RPM-3 IRR door for the Coast Guard. Guardrails up front: volunteer ≠ guaranteed, official channels only, never pay a broker. Members and spouses in full; future members see it after they join", icon: "tent" },
+  { key: "pme", name: "PME & Leadership Schools", blurb: "The courses behind the promotion gates, explained one card at a time: what each course is, who attends and when (required to promote, required in grade, or expected — the same tags as the Rank Charts), the resident and distance parts and how they sequence, length and location only where an official source states it (everything else flagged not confirmed), and how a member actually gets enrolled. The Marine Corps EPME ladder (LCpl Seminar through Cornerstone and EJPME), Army BLC/ALC/SLC/MLC and the Sergeants Major Course, Navy ELD and the Senior Enlisted Academy, Air Force ALS/NCOA/SNCOA/CLC, the Space Force's mandatory-but-not-gating rule, and the Coast Guard continuum (ALP, LAMS, CPO Academy, SELC) — every card cross-linked to its rank sheet and back", icon: "cap" },
   { key: "clearance", name: "Security Clearances", blurb: "The rules and the timeline from the agency itself — DCSA only: the levels (Confidential, Secret, Top Secret) and their investigations, the end-to-end process, the 13 SEAD 4 adjudicative guidelines by name, and the self-reporting duty that never switches off — ALL foreign travel incl. Canada/Mexico day trips, deviations within 5 business days, and the TS-tier specifics (120-day delinquency, $10,000 unusual influx, foreign accounts/property). Omitting required information is itself disqualifying. No processing-time figures anywhere — DCSA's applicant pages publish none and none were imported. Members only", icon: "shield" },
   { key: "kids", name: "Kids & Schools", blurb: "Three names solve almost every military school problem: your School Liaison, your State Commissioner, and the Commission itself. MIC3 provision by provision from mic3.net (militarychild.org is the MCEC nonprofit, not the Commission), the 30-day immunization window, the records timing variance flagged as flagged, the senior-year sending-school diploma rule, IEP & 504 continuity, DoDEA / NDSP / DVHS, Impact Aid, homeschooling, and youth programs. Coast Guard has NO school liaison corps — the pack's finding, printed, with the CG Work-Life route. Military Kids Connect is named but deliberately linkless", icon: "heart" },
   { key: "travelhq", name: "Travel, Space-A & Lodging", blurb: "Space-A per DoDI 4515.13 Table 3 in full — including the deployed-dependent split (365+ days → bottom of Cat III; 30–364 days → Cat IV) and Cat VI's CONUS geography. Signup is IN FLUX and printed as flux: the new Self-Signup Tool (live Mar 26, 2026) runs alongside the old form and email routes, AMC warns your signup email MAY NOT arrive, duplicates reset your queue position. Patriot Express, DoD lodging and the four AFRC resorts (Edelweiss's narrower eligibility as documented), the booking channels, airport benefits, and the USO's Jan 1, 2025 admissions policy. Zero prices anywhere", icon: "compass" },
@@ -2136,7 +2163,7 @@ const MORE_SECTIONS: { key: View; name: string; blurb: string; icon: NavIconName
 const MORE_CLUSTERS: { title: string; keys: View[] }[] = [
   { title: "My Book", keys: ["binder", "whatchanged", "paths", "deadlines", "timeline", "emergency", "alerts", "first30", "firstyear", "feedback"] },
   { title: "Money & Benefits", keys: ["pay", "paycharts", "les", "tsp", "calculators", "credit", "homeloan", "carbuying", "deals", "benefits", "states", "relief"] },
-  { title: "Career", keys: ["changejob", "switchbranches", "components", "reenlist", "commissioning", "assignments", "evals", "boardprep", "writing", "cool", "clepjst", "education", "fedjobs", "transition", "trainers", "reserve"] },
+  { title: "Career", keys: ["changejob", "switchbranches", "components", "reenlist", "commissioning", "assignments", "evals", "boardprep", "writing", "cool", "clepjst", "education", "fedjobs", "transition", "trainers", "reserve", "volunteer", "pme"] },
   { title: "Moving & Family", keys: ["pcs", "housing", "oconus", "germany", "family", "spousehub", "spousework", "kids", "deployment", "mailcall", "travelhq"] },
   { title: "Health & Care", keys: ["healthhq", "medical", "care", "emergencydeck", "caregiver", "ides"] },
   { title: "Records, VA & Rights", keys: ["records", "claims", "claimtracker", "rights", "channels", "clearance", "voting", "taxes", "retirement"] },
@@ -4805,6 +4832,7 @@ const VIEW_LABELS: Record<string, string> = {
   fitness: "Fitness",
   checkin: "Check-In",
   ranks: "Rank Charts",
+  pme: "PME & Leadership Schools",
   commissioning: "Commissioning from the Ranks",
   benefits: "Benefits",
   deals: "Deals & Discounts",
@@ -4841,6 +4869,7 @@ const VIEW_LABELS: Record<string, string> = {
   parents: "Parents & Loved Ones",
   rotc: "ROTC & Academies",
   channels: "Official Channels",
+  volunteer: "Volunteer for Deployment",
   relief: "Relief Societies",
   paycharts: "Pay Charts & Rates",
   chaplains: "Chaplains & Religious Life",
@@ -5580,6 +5609,8 @@ function HomeView({
     { view: "homeloan", title: "VA Home Loan Center", blurb: "COE first, then the math: basic entitlement, second-tier entitlement with the worked example recomputed on the FHFA 2026 baseline ($432,750 max no-down on $100k used), and the funding-fee chart exactly as VA publishes it — 2.15%/3.30% under 5% down, IRRRL 0.50%, five exemption categories verbatim. No lenders, no rates." },
     { view: "ribbons", title: "Awards & Ribbon Rack", blurb: "Build your rack in your branch's official precedence order — labeled color-block renditions, three across — and look any award up in the finder: 52 confirmed entries from TIOH and the manuals, the rest index-only and stamped as such. Wear only what you've earned." },
     { view: "deployment", title: "Family Care Plan & Deployment Readiness", blurb: "Who must have a Family Care Plan under DoDI 1342.19 and your service's own regulation — including the Coast Guard's printed negative finding — what the plan can and cannot do legally, and the 32-item pre-deployment checklist you can check off and save." },
+    { view: "volunteer", title: "Volunteer for Deployment", blurb: "How a member gets on a deployment or active-duty tour on purpose: readiness first (8-item checklist, saved to your profile), the kinds of opportunities, the five steps, and your branch's official board — MARFORRES Active Billets, Tour of Duty, MyNavy HR, VRS/myFSS, Direct Access — through your chain of command and S-1." },
+    { view: "pme", title: "PME & Leadership Schools", blurb: "The courses behind the promotion gates, one card each: what the course is, who attends and when (required to promote, required in grade, or expected — the Rank Charts' own tags), the resident and distance parts, length and location only where an official source states it, and how you actually get a seat. LCpl Seminar to Cornerstone, BLC to the Sergeants Major Academy, ELD to the Senior Enlisted Academy, ALS to the Chief Leadership Course — every card linked to its rank sheet." },
     { view: "clearance", title: "Security Clearances", blurb: "DCSA's own rules: the levels and investigations, the end-to-end process, the 13 SEAD 4 guidelines by name, and the self-reporting duty — all foreign travel (Canada/Mexico day trips included), deviations in 5 business days, and the TS-tier thresholds. No processing-time figures anywhere, because DCSA publishes none." },
     { view: "kids", title: "Kids & Schools", blurb: "School Liaisons, the Interstate Compact provision by provision from mic3.net, IEP & 504 continuity, the PCS paper drill, DoDEA / NDSP / DVHS, Impact Aid, homeschooling, and youth programs — the families' section, open to spouses too." },
     { view: "travelhq", title: "Travel, Space-A & Lodging", blurb: "Space-A categories per DoDI 4515.13 Table 3 with the signup flux printed as flux, Patriot Express, DoD lodging and the AFRC resorts, booking channels, and airport benefits. No prices anywhere in the section." },
@@ -8039,11 +8070,15 @@ function RankChartsView({
   rankFocus,
   onRankFocusHandled,
   onDrill,
+  onOpenPme,
 }: {
   rankFocus?: { key: string; n: number } | null;
   onRankFocusHandled?: () => void;
   /** Practice Trainers entry point — lands in the Rank Insignia Trainer. */
   onDrill?: () => void;
+  /** Cross-link out of a rank detail sheet into the PME & Leadership
+   * Schools card that explains that sheet's course. */
+  onOpenPme?: (entryName: string) => void;
 }) {
   // Rule 48: the charts open on the member's own branch.
   const rankProfile = useScopeProfile();
@@ -8076,6 +8111,18 @@ function RankChartsView({
     if (sheetRow) window.scrollTo(0, 0);
   }, [sheetRow]);
 
+  // Opening the section always starts at the top, on the chart: the
+  // shell keeps the window scroll position across view changes, so
+  // without this a member tapping "Ranks" deep in the More menu landed
+  // mid-page, down at the insignia reference (Christian's screenshot,
+  // Dec 4, 2026). A pending rank deep link opens a sheet instead,
+  // which scrolls itself to the top above.
+  useEffect(() => {
+    if (!rankFocus) window.scrollTo(0, 0);
+    // Mount only — later view-internal changes keep their scroll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const chart = RANK_CHARTS.find((c) => c.branch === branch) ?? RANK_CHARTS[0];
   if (!chart) return null;
 
@@ -8093,6 +8140,7 @@ function RankChartsView({
           title={`${sheetRow.branch} ${sheetRow.row.grade} — ${sheetRow.row.title}`}
           insignia={ins ? <InsigniaArt art={ins.art} /> : undefined}
           onBack={() => setSheetRow(null)}
+          onOpenPme={onOpenPme}
         />
       </div>
     );
@@ -8107,28 +8155,6 @@ function RankChartsView({
         title="Rank Charts"
         sub="Pay grades are the shared DoD ladder — E = enlisted, W = warrant officer, O = commissioned officer — so the same pay grade compares across branches even when the titles differ."
       />
-      <p className="mb-4 text-sm font-semibold text-[var(--text)]">
-        Tap any rank to open its detail sheet — typical and minimum time in service and in grade, the PME for the
-        grade (with its requirement tag), and how promotion to that grade works.
-      </p>
-      {onDrill ? (
-        <button
-          type="button"
-          aria-label="Drill this in the Rank Insignia Trainer"
-          onClick={onDrill}
-          className="mb-4 block w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-3 text-base font-bold text-[var(--accent-text)]"
-        >
-          Drill this — Rank Insignia Trainer
-        </button>
-      ) : null}
-      <div className="mb-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--amber-bg)] p-4">
-        <p className="text-sm text-[var(--text)]">
-          <span className="font-bold">Five-star grades: </span>
-          {FIVE_STAR_NOTE}
-        </p>
-      </div>
-      <p className="mb-4 text-sm text-[var(--dim)]">{INSIGNIA_GUIDE_LABEL}</p>
-
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Rank chart branch picker">
         {RANK_CHARTS.map((c) => (
           <button
@@ -8143,6 +8169,11 @@ function RankChartsView({
           </button>
         ))}
       </div>
+
+      <p className="mb-4 text-sm font-semibold text-[var(--text)]">
+        Tap any rank to open its detail sheet — typical and minimum time in service and in grade, the PME for the
+        grade (with its requirement tag), and how promotion to that grade works.
+      </p>
 
       <div className="mb-5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <h3 className="font-display text-lg font-bold text-[var(--text)]">How to read this — {chart.branch}</h3>
@@ -8175,6 +8206,36 @@ function RankChartsView({
       <div className="mb-6">
         <RankTable rows={chart.officers} branch={chart.branch} category="officers" onOpenRow={openRow("officers")} />
       </div>
+
+      {onDrill ? (
+        <button
+          type="button"
+          aria-label="Drill this in the Rank Insignia Trainer"
+          onClick={onDrill}
+          className="mb-6 block w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-3 text-base font-bold text-[var(--accent-text)]"
+        >
+          Drill this — Rank Insignia Trainer
+        </button>
+      ) : null}
+
+      {/* Reference material lives below the chart (Dec 4, 2026 reorder):
+          the chart is what a member tapping "Ranks" came for; the
+          insignia/uniform explainer and its sources stay in the same
+          view, clearly secondary, one scroll down. Nothing removed. */}
+      <div className="mb-4 border-t-2 border-[var(--border)] pt-5">
+        <h3 className="font-display text-xl font-bold text-[var(--text)]">Insignia &amp; uniform reference</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          How the insignia itself works — what the devices mean and how each grade is worn on each uniform.
+        </p>
+      </div>
+
+      <div className="mb-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--amber-bg)] p-4">
+        <p className="text-sm text-[var(--text)]">
+          <span className="font-bold">Five-star grades: </span>
+          {FIVE_STAR_NOTE}
+        </p>
+      </div>
+      <p className="mb-4 text-sm text-[var(--dim)]">{INSIGNIA_GUIDE_LABEL}</p>
 
       {UNIFORM_NOTES[chart.branch] ? (
         <div className="mb-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -18997,6 +19058,8 @@ function SpouseHomeView({
     { view: "installation", title: "My Installation", blurb: profile.installationName ? `${profile.installationName} is set as your family's installation — open its on-base guide (food, exchange, commissary, child care, housing, medical, legal, chaplain, library, and the rest, every link from its own MilitaryINSTALLATIONS pages) plus the off-base guide for the ~50 miles around it.` : "Set your family's installation from the MilitaryINSTALLATIONS directory's own list — 409 installations worldwide — and this becomes its guide: on-base amenities by category routing to the installation's own official pages, the national locators, and what's off base within ~50 miles." },
     { view: "rights", title: "Know Your Rights", blurb: "Your money and legal life too: SCRA protections extend to dependents and spouses in the situations DOJ names, USERRA protects the household when service pulls your member away, and the MLA covers spouses as borrowers — the laws, the deadlines, and the escalation ladders, from the agencies that run them." },
     { view: "deployment", title: "Family Care Plan & Deployment Readiness", blurb: "The plan that says who cares for your family when duty takes your member away — who must have one, your service's form and timeline, what a plan legally cannot do, and the 32-item readiness checklist you can work through together." },
+    { view: "volunteer", title: "Volunteer for Deployment", blurb: "If your service member wants to volunteer for a deployment or an active-duty tour: how volunteering actually works, the readiness gates, and the official board for their branch — a family decision, readable in full." },
+    { view: "pme", title: "PME & Leadership Schools", blurb: "The leadership courses your service member will attend on the way up: what each course is, when in the promotion timeline it lands (required to promote, required in grade, or expected), how long it runs where an official source says so, and how they get enrolled — readable in full so the family can plan around school dates." },
     { view: "homeloan", title: "VA Home Loan Center", blurb: "Buying on the VA benefit, including in a surviving spouse's own name: the COE, entitlement and the second-tier math, the funding-fee chart as VA publishes it with all five exemptions, and VA's own help if payments get hard. No lenders, no rates." },
     { view: "partners", title: "Partner Forces", blurb: "For the exercises, deployments, and key-leader engagements in your family's future: the NATO grade codes with the U.S. correspondence, 17 allied and partner rank profiles from each country's own official pages — gaps printed, never filled — and the courtesy basics from AR 600-25." },
     { view: "songs", title: "Songs, Anthem & Pledge + Flags", blurb: "For every ceremony your family will stand through: the six service songs in full, the anthem and Pledge etiquette, the 17 allies' anthems in their native languages — English only where the government publishes it — and 24 flags with official descriptions and honestly labeled symbolism." },
@@ -19185,6 +19248,8 @@ function SpouseMoreView({ profile, go }: { profile: Profile; go: (v: View) => vo
     { view: "installation", title: "My Installation", blurb: profile.installationName ? `${profile.installationName} — your family's installation guide: on-base categories from its own MilitaryINSTALLATIONS pages, the national locators, and the off-base guide around it.` : "Set your family's installation and open its guide — on-base categories from its own MilitaryINSTALLATIONS pages, the national locators, and what's off base within ~50 miles." },
     { view: "rights", title: "Know Your Rights", blurb: "SCRA, USERRA, and the MLA for the whole household — the 6% cap, the job-protection ladder, and the 36% MAPR, with legal assistance as the drafting route." },
     { view: "deployment", title: "Family Care Plan & Deployment Readiness", blurb: "DoDI 1342.19 and your service's FCP rule, the legal limits of a plan, and the 32-item checklist — checkable, and each group saves to your Binder." },
+    { view: "volunteer", title: "Volunteer for Deployment", blurb: "Volunteering for a deployment or tour, branch by branch — the boards, the five steps, the readiness checklist, and the guardrails — readable in full as a family-decision reference." },
+    { view: "pme", title: "PME & Leadership Schools", blurb: "The leadership-school ladder behind each promotion — Corporals Course, Sergeants School, BLC, the Senior Enlisted Academy, and the rest — what each course is, when it is owed, and how a seat happens, readable in full as a family reference." },
     { view: "homeloan", title: "VA Home Loan Center", blurb: "The COE, entitlement math, the funding-fee chart and its five exemptions, and VA's foreclosure-avoidance help — VA's rules only, no lenders or rates." },
     { view: "partners", title: "Partner Forces", blurb: "The NATO grade codes with the U.S. correspondence and the officer offset, 17 allied and partner rank profiles at exactly the level each country's own official English pages support — Canada code-free by its own design, 8 profiles gap-flagged with the gaps printed — and courtesy & protocol from AR 600-25." },
     { view: "songs", title: "Songs, Anthem & Pledge + Flags", blurb: "The six service songs, the anthem and Pledge with their etiquette, 18 allied anthems opening in their native languages, and 24 flags — conflicts and copyright credits printed, symbolism only where official." },
@@ -20417,7 +20482,7 @@ function ReportedSpouseRequestCard({ request }: { request: MemberSpouseRequest }
   );
 }
 
-type FitnessTile = "calc" | "library" | "warmup" | "stretching" | "plans" | "nutrition";
+type FitnessTile = "calc" | "library" | "warmup" | "stretching" | "plans" | "nutrition" | "runs";
 
 function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onFitFocusHandled, nutFocus, onNutFocusHandled }: { profile: Profile; focusAnchor?: string | null; focusCard?: string | null; goSpecOps?: () => void; fitFocus?: { kind: FitKind; id: string; n: number } | null; onFitFocusHandled?: () => void; nutFocus?: NutFocus; onNutFocusHandled?: () => void }) {
   const queryClient = useQueryClient();
@@ -20452,6 +20517,16 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
     const t = window.setTimeout(() => onFitFocusHandled?.(), 600);
     return () => window.clearTimeout(t);
   }, [fitFocus, onFitFocusHandled]);
+  // Opening the Run Tracker tile always starts at the top: the shell
+  // keeps the window scroll position across view and tile changes, so
+  // a member who had scrolled the Fitness hub landed with the "Run
+  // Tracker" heading half-scrolled off the top of the screen, its
+  // letters sheared by the viewport edge (Christian's screenshot,
+  // Dec 4, 2026). Scoped to the runs tile — the other tiles' deep
+  // links scroll to their own cards and keep their scroll.
+  useEffect(() => {
+    if (tile === "runs") window.scrollTo(0, 0);
+  }, [tile]);
   const [path, setPath] = useState<"test" | "dream" | null>(null);
   // Test prep state
   const [branch, setBranch] = useState(BRANCHES.includes(profile.branch as (typeof BRANCHES)[number]) ? profile.branch : "Marine Corps");
@@ -20515,6 +20590,7 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
           label="Fitness areas"
           tiles={[
             { key: "calc", label: "TESTS & CALCULATORS", sub: "Branch tests · SOF screens · allied" },
+            { key: "runs", label: "RUN TRACKER", sub: "GPS runs · ranks · missions · ribbons" },
             { key: "library", label: "EXERCISE LIBRARY", sub: "51 exercises · form + diagrams" },
             { key: "warmup", label: "WARM-UP & COOL-DOWN", sub: "Official drill sequences" },
             { key: "stretching", label: "STRETCHING", sub: "34 stretches · before / after" },
@@ -20559,6 +20635,14 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
               <h3 className="font-display text-xl font-bold text-[var(--text)]">Stretching</h3>
               <div className="mt-2">
                 <StretchingView focusId={fitFocus?.kind === "stretch" ? fitFocus.id : null} focusNonce={fitFocus?.kind === "stretch" ? fitFocus.n : 0} />
+              </div>
+            </section>
+          ) : null}
+          {tile === "runs" ? (
+            <section aria-label="Run Tracker">
+              <h3 className="font-display overflow-visible pt-1 text-xl leading-snug font-bold text-[var(--text)]">Run Tracker</h3>
+              <div className="mt-2">
+                <RunTrackerView profile={profile} />
               </div>
             </section>
           ) : null}

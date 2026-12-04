@@ -63,6 +63,8 @@ export const BUDDY_SPOUSE_SECTIONS = [
   "Lingo",
   "Know Your Rights",
   "Family Care Plan & Deployment Readiness",
+  "Volunteer for Deployment",
+  "PME & Leadership Schools",
   "VA Home Loan Center",
   "Partner Forces",
   "Songs, Anthem & Pledge + Flags",

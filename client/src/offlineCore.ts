@@ -183,6 +183,9 @@ export const QUEUEABLE_ACTIONS: ReadonlySet<string> = new Set([
   "addWorkoutLog", "addWeightLog",
   "saveNutritionSettings", "addNutritionLogEntry", "deleteNutritionLogEntry",
   "addNutritionCustomFood", "deleteNutritionCustomFood", "addNutritionWeight",
+  // Run Tracker (a finished run queues whole; the state save is a
+  // full-payload set; a delete is a delete)
+  "saveRun", "deleteRun", "saveRunTrackerState",
   // Service timeline + candles
   "addTimelineEntry", "updateTimelineEntry", "deleteTimelineEntry", "toggleCandle",
 ]);
@@ -204,6 +207,7 @@ export const IDEMPOTENT_ACTIONS: ReadonlySet<string> = new Set([
   "markAlertRead", "markAllAlertsRead",
   "saveProfileDates", "setInstallation", "setThemeMode",
   "saveNutritionSettings", "deleteNutritionLogEntry", "deleteNutritionCustomFood",
+  "deleteRun", "saveRunTrackerState",
   "updateTimelineEntry", "deleteTimelineEntry",
 ]);
 
@@ -246,6 +250,8 @@ function queueIdentity(action: string, args: Record<string, unknown>): string | 
       return `alert:${a.id}`;
     case "deleteNutritionLogEntry":
       return `nutlog:${a.id}`;
+    case "deleteRun":
+      return `run:${a.id}`;
     case "deleteNutritionCustomFood":
       return `nutcustom:${a.id}`;
     case "updateTimelineEntry":
@@ -254,6 +260,7 @@ function queueIdentity(action: string, args: Record<string, unknown>): string | 
     case "saveFieldKit":
     case "saveEmergencyCard":
     case "saveKillCard":
+    case "saveRunTrackerState":
     case "clearSectionScopes":
     case "markAllAlertsRead":
     case "saveProfileDates":
@@ -398,6 +405,7 @@ export const SNAPSHOT_KEY_HEADS: ReadonlySet<string> = new Set([
   "nutSettings", "nutLog", "nutWeights", "nutCustom",
   "workoutLogs", "weightLogs", "latestPlan", "timelineEntries",
   "myCandles", "contributions",
+  "runs", "runTrackerState", "squadRunTotals",
 ]);
 
 export function isSnapshotKey(queryKey: readonly unknown[]): boolean {
@@ -408,7 +416,7 @@ export function isSnapshotKey(queryKey: readonly unknown[]): boolean {
  * that same profile's snapshot. */
 export function keyBelongsToProfile(queryKey: readonly unknown[], profileId: number): boolean {
   const head = queryKey[0];
-  if (head === "trainerstats" || head === "sectionScopes" || head === "calcstate") {
+  if (head === "trainerstats" || head === "sectionScopes" || head === "calcstate" || head === "runs" || head === "runTrackerState" || head === "squadRunTotals") {
     return queryKey[1] === profileId;
   }
   return true;

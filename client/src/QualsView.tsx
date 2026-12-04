@@ -22,6 +22,15 @@ import { HubBackButton, HubSearch, HubTileGrid } from "./HubTiles";
 import { FlagBox, LinkChips, SectionHead } from "./NewSections";
 import { anchorSlug } from "./paths";
 import { ScopeToggle, ShowEverythingFooter, useSectionScope } from "./scope";
+import {
+ALL_QUAL_TILES,
+NOT_CONFIRMED_REGISTER,
+QUALS_INTRO,
+QUALS_STANDING,
+REGISTER_TILE,
+type QualEntry,
+type QualViewKey,
+} from "./quals";
 
 /** Whether a tagged entry belongs in the member's My-branch view:
  * universal ("All" / untagged) always; a single branch only when it
@@ -31,15 +40,6 @@ function entryInBranch(e: QualEntry, branch: string): boolean {
   if (b == null || b === "All") return true;
   return Array.isArray(b) ? b.includes(branch) : b === branch;
 }
-import {
-  ALL_QUAL_TILES,
-  NOT_CONFIRMED_REGISTER,
-  QUALS_INTRO,
-  QUALS_STANDING,
-  REGISTER_TILE,
-  type QualEntry,
-  type QualViewKey,
-} from "./quals";
 
 function entrySearchText(e: QualEntry): string {
   const parts: string[] = [e.name, e.summary, e.who, ...e.quals, ...e.how, ...e.flags];

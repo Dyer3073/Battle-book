@@ -58,6 +58,66 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 4, 2026 — Run Tracker heading clipped ───────────────────
+  {
+    id: "wc-run-tracker-heading",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 18, 0, 0),
+    tag: "CORRECTED",
+    title: "Run Tracker heading — no longer clipped at the top of the screen",
+    line: "Opening the Run Tracker — and starting a run from halfway down its home screen — could land you with the “Run Tracker” heading half-scrolled off the top of the screen, its letters sheared in half. The Fitness view kept whatever scroll position you arrived with, and the tracker kept it again when it switched to the live run screen. Both now start at the top, the way the book's other sections do, and the tracker headings (Run Tracker, Live Run, Run Detail, and the tracker home's title card) carry the same full line-height treatment as the other Fitness headings, so the title always renders whole. Nothing about GPS tracking changed — a run still starts at your first good fix, exactly as before.",
+    view: "fitness", openIn: MF,
+  },
+
+  // ── Dec 4, 2026 — Ranks opens on the chart ──────────────────────
+  {
+    id: "wc-ranks-chart-first",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 17, 0, 0),
+    tag: "IMPROVED",
+    title: "Ranks now opens on the rank chart",
+    line: "Tapping Ranks used to be able to land you deep in the insignia reference, halfway down the page. The section now always opens at the top, on the chart itself: pick your branch, tap any rank, and its detail sheet opens — time in service and grade, the PME for the grade, and how promotion to it works. The insignia and uniform reference hasn't gone anywhere: it sits below the chart under its own heading, with the five-star note, the insignia guide, the by-uniform explainer, and the sources all intact.",
+    view: "ranks", openIn: M,
+  },
+
+  // ── Dec 4, 2026 — Runner Navigation ─────────────────────────────
+  {
+    id: "wc-runner-navigation",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 14, 0, 0),
+    tag: "NEW",
+    title: "Runner Navigation — run to a destination, guided turn by turn",
+    line: "The Run Tracker can now take you somewhere: set a destination from the tracker home or the live run screen — search for a place by name or address, or pick a point by direction and distance from your GPS fix — and Battle Book plans a runner's route for it through a pedestrian routing service over OpenStreetMap data: foot paths, trails, and walkable streets only, never highways or roads where people on foot aren't allowed. The planned route draws dashed on the trail map while your own path draws solid over it, and the directions are a runner's, not a driver's — turn left onto a street, bear right onto the trail, continue straight — with a next-turn card counting down as you run, the full direction list, distance remaining, and an ETA at your pace. Stray too far from the line and it says so and offers a re-route from where you stand. An out-and-back toggle brings you home along the same path, with the total distance shown before you start. If no pedestrian route can be fetched, it says exactly that and falls back to clearly labeled straight-line compass guidance — never a fake route. Planned routes save with the run, private to your profile like every route; the one thing that leaves the device is the route lookup itself, which sends your start and destination to the routing service, and the planner says so on screen.",
+    view: "fitness", openIn: MF,
+  },
+
+  // ── Dec 4, 2026 — Run Tracker ────────────────────────────────────
+  {
+    id: "wc-run-tracker",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 13, 0, 0),
+    tag: "NEW",
+    title: "Run Tracker — GPS runs with a game layer, in Fitness",
+    line: "Fitness gains a Run Tracker: start a run and it follows you with GPS — elapsed time, distance, current and average pace, per-mile or per-kilometer splits, and your route drawn live as a trail. Finished runs save to your profile (date, distance, time, pace, the full route) and tapping one redraws its trail. Around the tracker sits a game layer: lifetime miles climb a run-rank ladder styled on your branch's enlisted ranks, three missions rotate in every Monday (Dark Start, Long Haul, Ten-Mile Week…), a ribbon rack fills in as you hit milestones, four virtual marches (Bataan 26.2, the Crucible's 48, Okinawa end to end, Nijmegen 160 km) advance with every run, and a ghost can chase you at your service's run pass line from the Fitness Calculators' own tables. Runs and routes are private to your profile — the only number that can leave is your lifetime miles, and only if you opt in to your squads' mileage boards. One honest limit, printed on the run screen: a web app tracks while it's open, so keep Battle Book on the run screen while you run.",
+    view: "fitness", openIn: MF,
+  },
+
+  // ── Dec 4, 2026 — PME & Leadership Schools ───────────────────────
+  {
+    id: "wc-pme-schools",
+    date: "2026-12-04", dateLabel: "Dec 4, 2026", at: Date.UTC(2026, 11, 4, 12, 0, 0),
+    tag: "NEW",
+    title: "PME & Leadership Schools — the courses behind the promotion gates",
+    line: "A new section explaining every leadership course on the promotion ladders, one card per course: what it is in plain language, who attends and when in the promotion timeline (the Rank Charts' own tags — required to promote, required in grade, or expected), the resident and distance parts and how they sequence, length and location only where an official source states them (everything else flagged not confirmed, never invented), and how a member actually gets enrolled. The Marine Corps EPME ladder from LCpl Seminar through Cornerstone and EJPME, Army BLC/ALC/SLC/MLC and the Sergeants Major Course, Navy ELD and the Senior Enlisted Academy, Air Force ALS/NCOA/SNCOA/CLC, the Space Force's mandatory-but-not-gating rule, and the Coast Guard's ALP/LAMS/CPO Academy/SELC — every card cross-linked to its rank detail sheet, and every sheet links back.",
+    view: "pme", openIn: MS,
+  },
+
+  // ── Nov 10, 2026 — Volunteer for Deployment ──────────────────────
+  {
+    id: "wc-volunteer-deployment",
+    date: "2026-11-10", dateLabel: "Nov 10, 2026", at: D10 + 13000,
+    tag: "NEW",
+    title: "Volunteer for Deployment — how to get on a tour, and where to go",
+    line: "A new section on volunteering for deployments and active-duty tours: the kinds of opportunities (mobilization, ADOS, Individual Augmentee–style billets, attaching to a deploying unit), the five steps as they actually run, an 8-item readiness checklist that saves to your profile, and the official board for your branch — MARFORRES Active Billets and ADOS/MROWS for Marines, Tour of Duty for the Army, MyNavy HR for the Navy, VRS/myFSS for the Air Force and Space Force, and Direct Access for the Coast Guard — always through your chain of command and S-1, with the guardrails printed: volunteering is never guaranteed and no real billet is ever sold.",
+    view: "volunteer", openIn: MS,
+  },
+
   // ── Nov 10, 2026 — Allied Special Forces Country Search ──────────
   {
     id: "wc-allied-country-search",

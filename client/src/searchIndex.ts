@@ -35,12 +35,12 @@ import { SPOUSE_HUB_GROUPS } from "./spousehub";
 import { ALL_LINGO_ENTRIES } from "./lingo";
 import { OFF_BASE_CATEGORIES, ON_BASE_CATEGORIES } from "./installation";
 import {
-  APP_HARVEST,
-  HARVEST_TOPICS,
-  HUBS,
-  MYPAY_WARNING,
-  UNIVERSAL_APPS,
-  hubAriaLabel,
+APP_HARVEST,
+HARVEST_TOPICS,
+HUBS,
+MYPAY_WARNING,
+UNIVERSAL_APPS,
+hubAriaLabel,
 } from "./installationApps";
 import { INSTALLATIONS } from "./installation";
 import {
@@ -75,9 +75,9 @@ import { FITNESS_DEPTH_SEARCH } from "./FitnessDepth";
 import { NUTRITION_SEARCH } from "./NutritionView";
 import { BEFORE_YOU_SIGN, CHECKLIST_TILE, COMPONENT_TILES } from "./components";
 import {
-  BEFORE_YOU_SIGN as REENLIST_BEFORE_YOU_SIGN,
-  CHECKLIST_TILE as REENLIST_CHECKLIST_TILE,
-  REENLIST_TILES,
+BEFORE_YOU_SIGN as REENLIST_BEFORE_YOU_SIGN,
+CHECKLIST_TILE as REENLIST_CHECKLIST_TILE,
+REENLIST_TILES,
 } from "./reenlist";
 import { KNOTS, KNOT_FAMILIES, NOT_SOURCED_REGISTER } from "./knots";
 import { FIRST30_TASKS } from "./first30";
@@ -96,6 +96,8 @@ import { TSP_SECTION } from "./tsp";
 import { PARENTS_SECTION } from "./parents";
 import { ROTC_SECTION } from "./rotc";
 import { CHANNELS_SECTION } from "./channels";
+import { VOLUNTEER_CHECKLIST_LABEL, VOLUNTEER_READINESS, VOLUNTEER_SECTION } from "./volunteer";
+import { PME_SECTION } from "./pme";
 import { RELIEF_SECTION } from "./relief";
 import { CHAPLAINS_SECTION } from "./chaplains";
 import { HONORS_SECTION } from "./honors";
@@ -1669,6 +1671,8 @@ function buildIndex(): SearchHit[] {
     PARENTS_SECTION,
     ROTC_SECTION,
     CHANNELS_SECTION,
+    VOLUNTEER_SECTION,
+    PME_SECTION,
     RELIEF_SECTION,
     CHAPLAINS_SECTION,
     HONORS_SECTION,
@@ -1793,6 +1797,52 @@ function buildIndex(): SearchHit[] {
       });
     }
   }
+
+  // Volunteer for Deployment — the readiness checklist items (the
+  // checklist is pinned above the section's hub, so its hits anchor
+  // to the checklist label and VolunteerView lands on the hub with
+  // the checklist in view) plus one section-level keyword hit so the
+  // plain-language asks ("volunteer", "sign up for a deployment",
+  // "mobilize") land on the section even when no card title matches.
+  // Track scoping is by section display name, exactly like the
+  // PACK_SECTIONS hits above: member in full, spouse in full (the
+  // name is in BUDDY_SPOUSE_SECTIONS), future excluded.
+  for (const item of VOLUNTEER_READINESS) {
+    out.push({
+      section: "Volunteer for Deployment",
+      view: "volunteer",
+      title: item.title,
+      summary: clip(item.text),
+      anchor: VOLUNTEER_CHECKLIST_LABEL,
+    });
+  }
+  out.push({
+    section: "Volunteer for Deployment",
+    view: "volunteer",
+    title: "Volunteer for Deployment — where to go, by branch",
+    summary: clip(
+      "How to get on, sign up for, and volunteer for a deployment or active-duty tour: readiness first, then your branch's official board — MARFORRES Active Billets and ADOS for Marines, Tour of Duty (MOBCOP) for the Army, MyNavy HR augmentation and the IA family for the Navy, VRS via AFPC Secure / myFSS for the Air Force and Space Force, Direct Access Mobilization for the Coast Guard — always routed through your chain of command and S-1.",
+    ),
+    keywords:
+      "volunteer deployment deploy mobilize mobilization ados sign up get on a deployment volunteer for deployment mrows tour of duty mobcop marforres active billets individual augmentee direct access vrs sourcing",
+  });
+
+  // PME & Leadership Schools — one section-level keyword hit so the
+  // plain-language asks ("pme", "leadership school", "corporals
+  // course") land on the section even when no card title matches.
+  // Track scoping is by section display name, exactly like the
+  // PACK_SECTIONS hits above: member in full, spouse in full (the
+  // name is in BUDDY_SPOUSE_SECTIONS), future excluded.
+  out.push({
+    section: "PME & Leadership Schools",
+    view: "pme",
+    title: "PME & Leadership Schools — the courses behind the promotion gates",
+    summary: clip(
+      "Every leadership course on the promotion ladders, explained: what the course is, who attends and when (required to promote, required in grade, or expected), the resident and distance parts, length and location where an official source states them, and how a member gets enrolled — LCpl Seminar, Corporals Course, Sergeants School, and the EPME ladder; BLC, ALC, SLC, MLC, and the Sergeants Major Course; FLDC to the Senior Enlisted Academy; ALS, NCOA, SNCOA; ALP, LAMS, CPO Academy, SELC.",
+    ),
+    keywords:
+      "pme professional military education epme leadership school leadership schools corporals course sergeants school lcpl seminar lance corporal seminar leading marines marinenet blc alc slc mlc basic leader course senior enlisted academy airman leadership school nco academy snco academy lams cpo academy chief petty officer academy selc fldc ildc aldc pmk-ee cornerstone ejpme schoolhouse promotion course distance education resident course",
+  });
 
   // Red-Team Gap Fills — keyword recall hits (the OPSEC / phrase-card
   // precedent): these cards' key terms sit past the 220-char summary

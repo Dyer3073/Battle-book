@@ -32,7 +32,7 @@ import { branchNamedIn } from "./branchTag";
  * Assignments / Evals / Relief are Class B (Relief keeps its
  * universal Read This First tile — the Red Cross router lives there —
  * under every scope, per rule 54). */
-const FILTERABLE_PACK_VIEWS = new Set(["cool", "assignments", "evals", "relief"]);
+const FILTERABLE_PACK_VIEWS = new Set(["cool", "assignments", "evals", "relief", "pme"]);
 /** Pack sections that are the same for every branch (Class U): the
  * honesty line renders in the toggle's slot; no fake toggle. */
 const UNIVERSAL_PACK_VIEWS = new Set([
@@ -111,10 +111,15 @@ export function PackEntryCard({
   entry,
   tileLabel,
   sectionKey,
+  onOpenRankSheet,
 }: {
   entry: PackEntry;
   tileLabel: string;
   sectionKey: string;
+  /** PME section: open the rank detail sheet this entry cross-links
+   * (entry.rankSheetKey). Only the member shell passes it — Rank
+   * Charts are a member view. */
+  onOpenRankSheet?: (key: string) => void;
 }) {
   return (
     <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -169,6 +174,16 @@ export function PackEntryCard({
           source: entry.source,
         }}
       />
+      {entry.rankSheetKey && onOpenRankSheet ? (
+        <button
+          type="button"
+          onClick={() => onOpenRankSheet(entry.rankSheetKey!)}
+          aria-label={`Open ${entry.rankSheetLabel ?? "the rank sheet"} in Rank Charts`}
+          className="font-display mt-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent-word)]"
+        >
+          {"See the promotion gate on " + (entry.rankSheetLabel ?? "the rank sheet") + " →"}
+        </button>
+      ) : null}
     </article>
   );
 }
@@ -266,11 +281,15 @@ export function PackSectionView({
   focusAnchor,
   focusCard,
   track,
+  onOpenRankSheet,
 }: {
   section: PackSection;
   focusAnchor?: string | null;
   focusCard?: string | null;
   track?: "member" | "spouse" | "future";
+  /** PME section only: opens the rank detail sheet an entry
+   * cross-links to. Spouse/future shells omit it (no Rank Charts). */
+  onOpenRankSheet?: (key: string) => void;
 }) {
   const tiles: PackTile[] = section.tiles.filter((t) => {
     if (track === "spouse") return !t.memberOnly;
@@ -356,7 +375,7 @@ export function PackSectionView({
           {(section.pinned ?? []).length > 0 ? (
             <div className="mb-4 space-y-3">
               {(section.pinned ?? []).map((e) => (
-                <PackEntryCard key={e.id} entry={e} tileLabel="Pinned first" sectionKey={section.view} />
+                <PackEntryCard key={e.id} entry={e} tileLabel="Pinned first" sectionKey={section.view} onOpenRankSheet={onOpenRankSheet} />
               ))}
             </div>
           ) : null}
@@ -432,7 +451,7 @@ export function PackSectionView({
             ) : (
               <div className="space-y-3">
                 {visibleEntries.map((e) => (
-                  <PackEntryCard key={e.id} entry={e} tileLabel={activeTile.label} sectionKey={section.view} />
+                  <PackEntryCard key={e.id} entry={e} tileLabel={activeTile.label} sectionKey={section.view} onOpenRankSheet={onOpenRankSheet} />
                 ))}
               </div>
             )}
