@@ -27,6 +27,7 @@
 // section holds for its schools.
 
 import type { PackEntry, PackSection } from "./seven";
+import { CPL_COURSE_TILE } from "./cplcourse";
 
 const USMC_SRC = "MCO 1553.4B via MARADMIN 630/24 · MCU College of Enlisted Military Education";
 const ARMY_SRC = "AR 600-8-19 (6 Mar 2026) §1-34 · NCO Leadership Center of Excellence";
@@ -710,6 +711,12 @@ export const PME_SECTION: PackSection = {
         },
       ],
     },
+    // Corporals Course Study Library (Dec 4, 2026) — the USMC
+    // course's own student guides as study entries, built in
+    // cplcourse.ts. Appended after the branch tiles; its label
+    // names the Marine Corps, so the scope toggle files it with
+    // the USMC tile under "mine".
+    CPL_COURSE_TILE,
   ],
 };
 

@@ -42,6 +42,11 @@ export type TraditionItem = {
   /** Pack lists rendered as bullets (the 13 fold meanings, the
    * POW/MIA table symbolism). */
   bullets?: string[];
+  /** Verbatim ceremonial text rendered as its own typeset block
+   * under the summary (the NCO Creed): the card presents it as a
+   * polished ceremonial card — chevrons, title, and the paragraphs
+   * exactly as written — never as a photo or a paraphrase. */
+  paras?: string[];
   /** The pack's honesty flag / correction, rendered in an amber box. */
   flag?: string;
   links: TraditionLink[];
@@ -218,6 +223,20 @@ export const TRADITION_GROUPS: TraditionGroup[] = [
             url: "https://www.hrom.marines.mil/New-Employees/About-the-Marine-Corps/Hymn/",
           },
         ],
+      },
+      {
+        name: "The NCO Creed (Marine Corps)",
+        branch: "Marine Corps",
+        labels: ["TRADITION"],
+        labelNote: "TRADITION — the creed of the Marine noncommissioned officer, carried in Corporals Course material",
+        summary:
+          "The creed every Marine corporal is expected to know and live by — the backbone statement of the NCO corps, carried in the Corporals Course's own course material and presented here as a clean ceremonial card, word for word. It is also in the book's PME & Leadership Schools section, inside the Corporals Course study library, where the course that teaches it lives.",
+        paras: [
+          "I am the backbone of the United States Marine Corps, I am a Marine Non-Commissioned Officer. I serve as part of the vital link between my commander (and all officers) and enlisted Marines. I will never forget who I am or what I represent. I will challenge myself to the limit and be ever attentive to duty. I am now, more than ever, committed to excellence in all that I do, so that I can set the proper example for other Marines.",
+          "I will demand of myself all the energy, knowledge, and skills I possess, so that I can instill confidence in those I teach. I will constantly strive to perfect my own skills and to become a good leader. Above all I will be truthful in all I say or do. My integrity shall be impeccable as my appearance. I will be honest with myself, with those under my charge and with my superiors.",
+          "I pledge to do my best to incorporate all the leadership traits into my character. For such is the heritage I have received from that long, illustrious line of professionals who have worn the bloodstripe so proudly before me. I must give the very best I have for my Marines, my Corps, and my Country for though today I instruct and supervise in peace, tomorrow, I may lead in war.",
+        ],
+        links: [],
       },
       {
         name: "The Navy Birthday & “Anchors Aweigh”",
