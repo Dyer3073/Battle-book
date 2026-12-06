@@ -309,6 +309,7 @@ type OfficerEntry,
 import { GlobalSearch } from "./GlobalSearch";
 import LibraryView, { type LibraryFocus } from "./LibraryView";
 import { OutpostView } from "./OutpostView";
+import { LeadershipPortalView, UnitEventsHomeCard } from "./LeadershipPortalView";
 import { DiscoverCarousel } from "./DiscoverCarousel";
 import { GuideReader } from "./GuideReader";
 import { GUIDE_BOOKS } from "./guideFiles";
@@ -526,7 +527,7 @@ type Profile = NonNullable<ApiResponse<typeof api, "getProfile">["profile"]>;
 type Story = ApiResponse<typeof api, "getNews">["stories"][number];
 type Contribution = ApiResponse<typeof api, "listContributions">["contributions"][number];
 type PlanResult = ApiResponse<typeof api, "generatePlan">;
-type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "library" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "outpost" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "volunteer" | "pme" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged";
+type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "library" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "outpost" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "volunteer" | "pme" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged" | "leadership";
 type MemberStory = ApiResponse<typeof api, "listWarStories">["stories"][number];
 type MemberTribute = ApiResponse<typeof api, "listTributes">["tributes"][number];
 type MemberMentor = ApiResponse<typeof api, "listMentors">["mentors"][number];
@@ -1578,6 +1579,7 @@ export function App() {
         {view === "deals" && <DealsView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "gear" && <GearView />}
         {view === "outpost" && <OutpostView profile={profile} gearSearch={<GearView />} />}
+        {view === "leadership" && <LeadershipPortalView profile={profile} go={(v) => setView(v as View)} />}
         {view === "lingo" && <LingoView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "weapons" && <WeaponsView track="member" focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "trails" && <TrailsView go={setView} dealsOpen focusCard={pendingCard} />}
@@ -2165,6 +2167,7 @@ const MORE_SECTIONS: { key: View; name: string; blurb: string; icon: NavIconName
   { key: "benefits", name: "Benefits", blurb: "VA & DoD benefits, branch programs, and state help", icon: "shield" },
   { key: "deals", name: "Deals & Discounts", blurb: "Military deal platforms and on-base life", icon: "tag" },
   { key: "outpost", name: "The Outpost", blurb: "Battle Book's shop: original-design gear sold and tracked in the app, custom shirts and patches proofed by the maker before anything is produced — plus Gear Search, the 12-store router and 10 buying guides, now living inside it (boots, rucks, uniforms, cold/wet weather, sleep, eye pro, tools, watches, and before you ship)", icon: "tag" },
+  { key: "leadership", name: "Leadership Portal", blurb: "Your unit's command hub: claim or join your unit by code, then the roster by platoon/squad/fire team, one-way broadcasts with acknowledge taps, layered chat, events with headcount RSVPs, the one-tap muster form with its follow-up list, polls and sign-ups, taskings with proof of receipt, the pinned unit board, merch and money collection with receipts (money itself always moves outside the app), and the leaders-only passdown log. Unofficial comms only — never a replacement for official channels", icon: "users" },
   { key: "lingo", name: "Lingo", blurb: "The family-facing dictionary: the phonetic alphabet as the FAA and NATO publish it — digit pronunciations included — plus 172 plain-English entries in 7 groups, slang labeled SLANG, open to members, future members, and spouses alike", icon: "chat" },
   { key: "weapons", name: "Weapons & Qualification", blurb: "All 28 weapon systems at official fact-file level (13 carry no specs — no official fact file exists, and the entry says so), zeroing and fundamentals from the two public manuals (TC 3-22.9 and MCRP 3-01A), every branch's annual qualification as published — withheld figures marked, never filled — the four published safety-rule sets verbatim, operator basics only where the manual is public (M203, Mk 19 2001, M9), and cycles of operations for the 7 publicly sourced systems, M240B first", icon: "target" },
   { key: "trails", name: "Trails & Camping", blurb: "The family/leisure finder, open to members, spouses, and future members alike: type a place — base, city, state, or country — and it builds the real platforms' own search links (Recreation.gov, The Dyrt, Hiking Project verified live; NPS and Campendium state pages for state inputs; AllTrails, Hipcamp, iOverlander, park4night and the rest routed honestly as “search on their site” — no fabricated links, and no trail or campground data stored in the app). Plus military camping: FamCamps with DoD's own eligibility framing and the check-ahead rule, ODR gear rentals, the UNOFFICIAL militarycampgrounds.us directory labeled as such, and four guides — dispersed camping with BLM's and the Forest Service's rules printed as the separate positions they are, trails on/near bases with the range-safety framing, camping outside the US, and Leave No Trace's seven principles", icon: "tent" },
@@ -2263,7 +2266,7 @@ const MORE_SECTIONS: { key: View; name: string; blurb: string; icon: NavIconName
  */
 const MORE_GROUPS: { title: string; keys: View[] }[] = [
   { title: "Career & PME", keys: ["pme", "ranks", "trainers", "paths", "changejob", "education", "clepjst", "cool", "quals", "boardprep", "evals", "writing", "commissioning", "assignments", "reenlist", "components", "switchbranches", "reserve", "volunteer", "transition", "fedjobs", "mentors", "deadlines", "first30", "firstyear", "clearance", "retirement"] },
-  { title: "My Account", keys: ["binder", "alerts", "timeline", "emergency", "emergencydeck", "care", "healthhq", "ides", "pay", "paycharts", "les", "tsp", "credit", "homeloan", "carbuying", "deals", "benefits", "states", "relief", "records", "claims", "claimtracker", "rights", "channels", "taxes", "voting", "whatchanged", "feedback", "barracks"] },
+  { title: "My Account", keys: ["leadership", "binder", "alerts", "timeline", "emergency", "emergencydeck", "care", "healthhq", "ides", "pay", "paycharts", "les", "tsp", "credit", "homeloan", "carbuying", "deals", "benefits", "states", "relief", "records", "claims", "claimtracker", "rights", "channels", "taxes", "voting", "whatchanged", "feedback", "barracks"] },
   { title: "Field Tools", keys: ["outpost", "fieldtools", "fieldcraft", "weapons", "combat", "specops", "alliedsf", "partners", "trails", "find", "installation", "opsec", "uniforms", "medical", "calculators"] },
   { title: "Family", keys: ["family", "spousehub", "spousework", "kids", "deployment", "pcs", "housing", "oconus", "germany", "mailcall", "travelhq", "caregiver", "people"] },
   { title: "Traditions", keys: ["traditions", "songs", "generalorders", "ribbons", "honors", "wallofhonor", "warstories", "thisday", "chaplains", "lingo", "retireewear", "giveback", "readiness"] },
@@ -5784,6 +5787,11 @@ function DeadlinesView({ profile, goTo }: { profile: Profile; goTo: (v: View, an
         sub="The windows service members actually miss, counted down from your own dates — TAP, SkillBridge, the BDD claim window, your intent to file, your ID card, your Family Care Plan review, your partner's return, and the January FPCA."
       />
 
+      {/* Unit events ride along with the member's dates that matter
+          (Leadership Portal, Dec 6, 2026) — nothing renders without a
+          unit. */}
+      <UnitEventsHomeCard go={(v) => goTo(v as View)} />
+
       <div className="mb-5 rounded-[var(--radius)] border-2 border-[var(--amber)] bg-[var(--amber-bg)] p-4">
         <p className="text-sm font-semibold text-[var(--text)]">
           Planning aid only. Every countdown is computed from dates you enter here and the official windows
@@ -5995,6 +6003,13 @@ function HomeView({
   );
   const homeName = profileHomeState(profile);
   const pathProgressQ = useQuery({ queryKey: ["pathProgress"], queryFn: () => api.getPathProgress({}) });
+  // Leadership Portal surfacing (Dec 6, 2026): the featured Home
+  // card below shows only for members who have NOT claimed or joined
+  // a unit yet — members with a unit get the "From your unit" card
+  // (UnitEventsHomeCard) in the same slot instead. Same query key
+  // as that card's own query, so the two share one fetch.
+  const lpStateQ = useQuery({ queryKey: ["lp", "state"], queryFn: () => api.lpGetState({}) });
+  const lpHasUnit = Boolean(lpStateQ.data?.unit);
   const homeProgressMap = new Map((pathProgressQ.data?.progress ?? []).map((p) => [p.pathId, p.completed]));
   let activePath: { path: PathDef; done: number; total: number; pct: number } | null = null;
   for (const p of PATHS) {
@@ -6400,6 +6415,45 @@ function HomeView({
           <span className="mt-1 block text-sm font-bold text-[var(--accent-word)]">Open The Outpost →</span>
         </span>
       </button>
+
+      {/* Leadership Portal featured card (Dec 6, 2026): the portal
+          used to be reachable only as a tile deep in More, so a
+          member who hasn't claimed or joined a unit yet gets a
+          featured Home card here — the same slot and treatment as
+          The Outpost above. It renders only once the unit state has
+          loaded and shows no unit; members WITH a unit see the
+          "From your unit" card below instead, so one of the two is
+          always in this slot. */}
+      {lpStateQ.data && !lpHasUnit ? (
+        <button
+          type="button"
+          aria-label="Open the Leadership Portal"
+          onClick={() => go("leadership")}
+          className="mt-4 flex w-full items-center gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4 text-left"
+        >
+          <span className="shrink-0 text-[var(--accent-word)]">
+            <NavIcon name="users" size={30} />
+          </span>
+          <span className="flex-1">
+            <span className="font-display block text-lg font-bold leading-tight text-[var(--text)]">
+              Leadership Portal
+            </span>
+            <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">
+              Your unit&apos;s command hub — claim your unit or join one with its code for the roster,
+              broadcasts, events, muster, and taskings.
+            </span>
+            <span className="mt-1 block text-sm font-bold text-[var(--accent-word)]">Open the Leadership Portal →</span>
+          </span>
+        </button>
+      ) : null}
+
+      {/* Leadership Portal on Home (Dec 6, 2026): the member's unit
+          events and anything waiting on their acknowledge tap. The
+          card renders nothing for members who haven't joined a unit —
+          they get the featured card above instead. */}
+      <div className="mt-4">
+        <UnitEventsHomeCard go={(v) => go(v as View)} />
+      </div>
 
       {/* For You (ux-reorg.md §B.3, Calm Home presentation): the
           same profile-driven doors the horizontal row carried —

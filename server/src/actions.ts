@@ -2888,6 +2888,389 @@ async function collectApprovalItems(
   return { items };
 }
 
+
+/* ------------------------- Leadership Portal ----------------------- */
+// Helpers + wire shapes for the lp* actions (unit command hub,
+// concept.md, built Dec 6, 2026). All portal state lives in the lp_*
+// tables; the acting member is always the signed-in profile.
+
+const lpLinkShape = z.object({ label: z.string(), url: z.string() });
+
+const lpUnitShape = z.object({
+  id: z.number(),
+  branch: z.string(),
+  battalion: z.string(),
+  company: z.string(),
+  platoon: z.string(),
+  name: z.string(),
+  // Codes are role-gated: joinCode is "" for plain members,
+  // leaderInviteCode is "" for everyone but the claiming leader.
+  joinCode: z.string(),
+  leaderInviteCode: z.string(),
+  boardDutyPhone: z.string(),
+  boardChainOfCommand: z.string(),
+  boardFormationDefaults: z.string(),
+  boardLinks: z.array(lpLinkShape),
+});
+
+const lpMemberShape = z.object({
+  id: z.number(),
+  profileId: z.number(),
+  displayName: z.string(),
+  rank: z.string(),
+  role: z.enum(["leader", "leaders", "member"]),
+  platoon: z.string(),
+  squad: z.string(),
+  fireTeam: z.string(),
+  sponsorProfileId: z.number().nullable(),
+  sponsorName: z.string(),
+  joinedAt: z.string(),
+});
+
+const lpBroadcastShape = z.object({
+  id: z.number(),
+  authorName: z.string(),
+  audience: z.enum(["unit", "platoon", "leaders"]),
+  platoon: z.string(),
+  title: z.string(),
+  body: z.string(),
+  ackRequired: z.boolean(),
+  ackedByMe: z.boolean(),
+  ackCount: z.number(),
+  ackNames: z.array(z.string()),
+  createdAt: z.string(),
+});
+
+const lpRoomShape = z.object({
+  kind: z.enum(["fireteam", "squad", "platoon", "leaders", "cross"]),
+  key: z.string(),
+  crossRoomId: z.number().nullable(),
+  name: z.string(),
+  code: z.string(),
+});
+
+const lpMessageShape = z.object({
+  id: z.number(),
+  authorProfileId: z.number(),
+  authorName: z.string(),
+  body: z.string(),
+  mine: z.boolean(),
+  createdAt: z.string(),
+});
+
+const lpEventShape = z.object({
+  id: z.number(),
+  title: z.string(),
+  dateText: z.string(),
+  timeText: z.string(),
+  location: z.string(),
+  uniform: z.string(),
+  bring: z.string(),
+  costText: z.string(),
+  familyEvent: z.boolean(),
+  memberTotal: z.number(),
+  familyTotal: z.number(),
+  myMemberCount: z.number().nullable(),
+  myFamilyCount: z.number().nullable(),
+  createdAt: z.string(),
+});
+
+const lpMusterSummaryShape = z.object({
+  id: z.number(),
+  label: z.string(),
+  scopeLabel: z.string(),
+  takenByName: z.string(),
+  present: z.number(),
+  accounted: z.number(),
+  ua: z.number(),
+  unknown: z.number(),
+  other: z.number(),
+  total: z.number(),
+  followUpCount: z.number(),
+  shared: z.boolean(),
+  createdAt: z.string(),
+});
+
+const lpMusterMarkShape = z.object({
+  profileId: z.number(),
+  memberName: z.string(),
+  status: z.enum(["present", "accounted", "ua", "unknown", "other"]),
+  note: z.string(),
+});
+
+const lpPollShape = z.object({
+  id: z.number(),
+  authorName: z.string(),
+  kind: z.enum(["poll", "signup"]),
+  question: z.string(),
+  options: z.array(z.string()),
+  tallies: z.array(z.number()),
+  totalResponses: z.number(),
+  signupNames: z.array(z.string()),
+  myChoice: z.number().nullable(),
+  closed: z.boolean(),
+  mine: z.boolean(),
+  createdAt: z.string(),
+});
+
+const lpTaskingShape = z.object({
+  id: z.number(),
+  authorName: z.string(),
+  title: z.string(),
+  whereText: z.string(),
+  reportTo: z.string(),
+  whatText: z.string(),
+  bringText: z.string(),
+  whenText: z.string(),
+  targets: z.array(
+    z.object({
+      profileId: z.number(),
+      name: z.string(),
+      placement: z.string(),
+      acked: z.boolean(),
+    }),
+  ),
+  sentByMe: z.boolean(),
+  targetedAtMe: z.boolean(),
+  ackedByMe: z.boolean(),
+  createdAt: z.string(),
+});
+
+const lpClaimShape = z.object({
+  id: z.number(),
+  profileId: z.number(),
+  memberName: z.string(),
+  optionText: z.string(),
+  quantity: z.number(),
+  payMethod: z.enum(["cashapp", "paypal", "venmo", "cash", "undecided"]),
+  state: z.enum(["claimed", "sent", "confirmed"]),
+  amountCents: z.number().nullable(),
+  sentAt: z.string().nullable(),
+  confirmedAt: z.string().nullable(),
+  mine: z.boolean(),
+  createdAt: z.string(),
+});
+
+const lpListingShape = z.object({
+  id: z.number(),
+  authorProfileId: z.number(),
+  title: z.string(),
+  description: z.string(),
+  priceCents: z.number(),
+  options: z.array(z.string()),
+  deadlineText: z.string(),
+  collectorProfileId: z.number(),
+  collectorName: z.string(),
+  cashAppHandle: z.string(),
+  paypalHandle: z.string(),
+  venmoHandle: z.string(),
+  closed: z.boolean(),
+  claimCount: z.number(),
+  confirmedCount: z.number(),
+  canManage: z.boolean(),
+  claims: z.array(lpClaimShape),
+  createdAt: z.string(),
+});
+
+type LpUnitRow = typeof schema.lpUnits.$inferSelect;
+type LpMemberRow = typeof schema.lpMembers.$inferSelect;
+
+function lpNorm(s: string): string {
+  return s.trim().toLowerCase();
+}
+
+function lpNormCode(s: string): string {
+  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function lpUnitName(u: LpUnitRow): string {
+  return [u.platoon, u.company, u.battalion].filter((p) => p.trim() !== "").join(", ");
+}
+
+function lpDisplayName(m: LpMemberRow): string {
+  return [m.rank, m.displayName].filter((p) => p.trim() !== "").join(" ") || "A member";
+}
+
+function lpIsLeaderRole(role: string): boolean {
+  return role === "leader" || role === "leaders";
+}
+
+function lpParseStringArray(json: string): string[] {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function lpParseLinks(json: string): { label: string; url: string }[] {
+  try {
+    const v: unknown = JSON.parse(json);
+    if (!Array.isArray(v)) return [];
+    return v
+      .filter(
+        (x): x is { label: string; url: string } =>
+          typeof x === "object" &&
+          x !== null &&
+          typeof (x as { label?: unknown }).label === "string" &&
+          typeof (x as { url?: unknown }).url === "string",
+      )
+      .map((x) => ({ label: x.label, url: x.url }));
+  } catch {
+    return [];
+  }
+}
+
+function lpUnitOut(u: LpUnitRow, viewerRole: string): z.infer<typeof lpUnitShape> {
+  return {
+    id: u.id,
+    branch: u.branch,
+    battalion: u.battalion,
+    company: u.company,
+    platoon: u.platoon,
+    name: lpUnitName(u),
+    joinCode: lpIsLeaderRole(viewerRole) ? u.joinCode : "",
+    leaderInviteCode: viewerRole === "leader" ? u.leaderInviteCode : "",
+    boardDutyPhone: u.boardDutyPhone,
+    boardChainOfCommand: u.boardChainOfCommand,
+    boardFormationDefaults: u.boardFormationDefaults,
+    boardLinks: lpParseLinks(u.boardLinksJson),
+  };
+}
+
+function lpMemberOut(m: LpMemberRow, roster: LpMemberRow[]): z.infer<typeof lpMemberShape> {
+  const sponsor =
+    m.sponsorProfileId !== null ? roster.find((r) => r.profileId === m.sponsorProfileId) : undefined;
+  return {
+    id: m.id,
+    profileId: m.profileId,
+    displayName: m.displayName,
+    rank: m.rank,
+    role: m.role,
+    platoon: m.platoon,
+    squad: m.squad,
+    fireTeam: m.fireTeam,
+    sponsorProfileId: m.sponsorProfileId,
+    sponsorName: sponsor ? lpDisplayName(sponsor) : "",
+    joinedAt: m.joinedAt.toISOString(),
+  };
+}
+
+async function lpMembership(
+  ctx: Ctx,
+  profileId: number,
+): Promise<{ unit: LpUnitRow; member: LpMemberRow } | null> {
+  const db = ctx.db<typeof schema>();
+  const members = await db
+    .select()
+    .from(schema.lpMembers)
+    .where(eq(schema.lpMembers.profileId, profileId));
+  const member = members[0];
+  if (!member) return null;
+  const units = await db.select().from(schema.lpUnits).where(eq(schema.lpUnits.id, member.unitId));
+  const unit = units[0];
+  if (!unit) return null;
+  return { unit, member };
+}
+
+async function lpRequireMembership(
+  ctx: Ctx,
+  profileId: number,
+): Promise<{ unit: LpUnitRow; member: LpMemberRow }> {
+  const mine = await lpMembership(ctx, profileId);
+  if (!mine) throw new Error("Join or claim a unit first — the Leadership Portal is unit-scoped.");
+  return mine;
+}
+
+async function lpMemberInUnit(ctx: Ctx, unitId: number, memberId: number): Promise<LpMemberRow> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.lpMembers).where(eq(schema.lpMembers.id, memberId));
+  const row = rows[0];
+  if (!row || row.unitId !== unitId) throw new Error("That member isn't in your unit.");
+  return row;
+}
+
+async function lpRoomsFor(ctx: Ctx, member: LpMemberRow): Promise<z.infer<typeof lpRoomShape>[]> {
+  const db = ctx.db<typeof schema>();
+  const rooms: z.infer<typeof lpRoomShape>[] = [];
+  if (member.fireTeam.trim() !== "") {
+    rooms.push({
+      kind: "fireteam",
+      key: `${member.platoon}|${member.squad}|${member.fireTeam}`,
+      crossRoomId: null,
+      name: `Fire Team — ${member.fireTeam}`,
+      code: "",
+    });
+  }
+  if (member.squad.trim() !== "") {
+    rooms.push({
+      kind: "squad",
+      key: `${member.platoon}|${member.squad}`,
+      crossRoomId: null,
+      name: `Squad — ${member.squad}`,
+      code: "",
+    });
+  }
+  if (member.platoon.trim() !== "") {
+    rooms.push({
+      kind: "platoon",
+      key: member.platoon,
+      crossRoomId: null,
+      name: `Platoon — ${member.platoon}`,
+      code: "",
+    });
+  }
+  if (lpIsLeaderRole(member.role)) {
+    rooms.push({ kind: "leaders", key: "", crossRoomId: null, name: "Leaders Channel", code: "" });
+  }
+  const memberships = await db
+    .select()
+    .from(schema.lpCrossRoomMembers)
+    .where(eq(schema.lpCrossRoomMembers.profileId, member.profileId));
+  if (memberships.length > 0) {
+    const crossRooms = await db.select().from(schema.lpCrossRooms);
+    for (const ms of memberships) {
+      const room = crossRooms.find((r) => r.id === ms.roomId);
+      if (room) {
+        rooms.push({
+          kind: "cross",
+          key: "",
+          crossRoomId: room.id,
+          name: room.name || "Leaders room",
+          code: room.code,
+        });
+      }
+    }
+  }
+  return rooms;
+}
+
+async function lpAssertRoomAccess(
+  ctx: Ctx,
+  member: LpMemberRow,
+  roomKind: "fireteam" | "squad" | "platoon" | "leaders" | "cross",
+  roomKey: string,
+  crossRoomId: number | null,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  if (roomKind === "cross") {
+    if (crossRoomId === null) throw new Error("Pick a leaders room first.");
+    const memberships = await db
+      .select()
+      .from(schema.lpCrossRoomMembers)
+      .where(eq(schema.lpCrossRoomMembers.roomId, crossRoomId));
+    if (!memberships.some((m) => m.profileId === member.profileId)) {
+      throw new Error("You're not in that leaders room — join it with its code first.");
+    }
+    return;
+  }
+  const rooms = await lpRoomsFor(ctx, member);
+  if (!rooms.some((r) => r.kind === roomKind && r.key === roomKey)) {
+    throw new Error("That room isn't one of yours — chat follows your roster placement.");
+  }
+}
+
 export const Actions = {
   /* ------------------------------ Profile ------------------------------ */
   getProfile: defineAction({
@@ -11397,4 +11780,1564 @@ export const Actions = {
       };
     },
   }),
+
+  /* ------------------------- Leadership Portal ----------------------- */
+  // The unit command hub (concept.md; Dec 6, 2026, Christian's four
+  // locked decisions applied): counts-only check-in rollup, first
+  // claim wins + co-leader invite, headcount-only RSVPs, code-shared
+  // cross-unit leaders rooms. All state lives in the lp_* tables.
+  // Acting identity is always the signed-in profile (currentProfileRow)
+  // — no action here ever takes a profile id for the actor.
+
+  lpGetState: defineAction({
+    description:
+      "The signed-in member's Leadership Portal state: their claimed/joined unit (with the pinned board), their own member row, and the full unit roster — or a null unit when they have not claimed or joined one.",
+    request: z.object({}),
+    response: z.object({
+      profileId: z.number(),
+      unit: lpUnitShape.nullable(),
+      me: lpMemberShape.nullable(),
+      roster: z.array(lpMemberShape),
+      sponsoringNames: z.array(z.string()),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Create your profile first, then open the Leadership Portal.");
+      const mine = await lpMembership(ctx, me.id);
+      if (!mine) {
+        return { profileId: me.id, unit: null, me: null, roster: [], sponsoringNames: [] };
+      }
+      const rosterRows = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id))
+        .orderBy(asc(schema.lpMembers.id));
+      const roster = rosterRows.map((r) => lpMemberOut(r, rosterRows));
+      const sponsoringNames = rosterRows
+        .filter((r) => r.sponsorProfileId === me.id)
+        .map((r) => r.displayName || "A new member");
+      return {
+        profileId: me.id,
+        unit: lpUnitOut(mine.unit, mine.member.role),
+        me: lpMemberOut(mine.member, rosterRows),
+        roster,
+        sponsoringNames,
+      };
+    },
+  }),
+
+  lpClaimUnit: defineAction({
+    description:
+      "Claims a unit from the hierarchy (branch → battalion/regiment → company → platoon) for the signed-in leader and issues its join code. First claim wins: if the same unit path is already claimed, the claim is refused and the leader is told to join with the unit's code or a co-leader invite.",
+    request: z.object({
+      branch: z.string().trim().min(1).max(40),
+      battalion: z.string().trim().min(1).max(60),
+      company: z.string().trim().min(1).max(60),
+      platoon: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ ok: z.literal(true), unitId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; unitId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Create your profile first, then claim your unit.");
+      const existingMine = await lpMembership(ctx, me.id);
+      if (existingMine) throw new Error("You already belong to a unit. Leave it before claiming another.");
+      const all = await db.select().from(schema.lpUnits);
+      const dupe = all.find(
+        (u) =>
+          lpNorm(u.branch) === lpNorm(args.branch) &&
+          lpNorm(u.battalion) === lpNorm(args.battalion) &&
+          lpNorm(u.company) === lpNorm(args.company) &&
+          lpNorm(u.platoon) === lpNorm(args.platoon),
+      );
+      if (dupe) {
+        throw new Error(
+          "That unit is already claimed — first claim wins. Join it with the unit join code, or ask the claiming leader for a co-leader invite code.",
+        );
+      }
+      let joinCode = generateInviteCode();
+      while (all.some((u) => u.joinCode === joinCode || u.leaderInviteCode === joinCode)) {
+        joinCode = generateInviteCode();
+      }
+      let leaderInviteCode = generateInviteCode();
+      while (
+        leaderInviteCode === joinCode ||
+        all.some((u) => u.joinCode === leaderInviteCode || u.leaderInviteCode === leaderInviteCode)
+      ) {
+        leaderInviteCode = generateInviteCode();
+      }
+      const inserted = await db
+        .insert(schema.lpUnits)
+        .values({
+          branch: args.branch,
+          battalion: args.battalion,
+          company: args.company,
+          platoon: args.platoon,
+          joinCode,
+          leaderInviteCode,
+          claimedByProfileId: me.id,
+        })
+        .returning({ id: schema.lpUnits.id });
+      const unitRow = inserted[0];
+      if (!unitRow) throw new Error("The claim did not save. Try again.");
+      await db.insert(schema.lpMembers).values({
+        unitId: unitRow.id,
+        profileId: me.id,
+        displayName: me.displayName,
+        rank: me.rank,
+        role: "leader",
+        platoon: args.platoon,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, unitId: unitRow.id };
+    },
+  }),
+
+  lpJoinUnit: defineAction({
+    description:
+      "Joins a unit with its join code (member role) or its leader invite code (co-leader 'leaders' role, the first-claim-wins path). The new member lands on the roster unplaced; the leader assigns placement and a sponsor.",
+    request: z.object({ code: z.string().trim().min(4).max(24) }),
+    response: z.object({
+      ok: z.literal(true),
+      unitName: z.string(),
+      role: z.enum(["leader", "leaders", "member"]),
+    }),
+    async handler(ctx, args): Promise<{ ok: true; unitName: string; role: "leader" | "leaders" | "member" }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Create your profile first, then join your unit.");
+      const existingMine = await lpMembership(ctx, me.id);
+      if (existingMine) throw new Error("You already belong to a unit. Leave it before joining another.");
+      const code = lpNormCode(args.code);
+      const units = await db.select().from(schema.lpUnits);
+      const byJoin = units.find((u) => u.joinCode === code);
+      const byInvite = units.find((u) => u.leaderInviteCode === code);
+      const unit = byJoin ?? byInvite;
+      if (!unit) throw new Error("That code doesn't match a unit. Check it and try again.");
+      const role = byInvite && !byJoin ? ("leaders" as const) : ("member" as const);
+      await db.insert(schema.lpMembers).values({
+        unitId: unit.id,
+        profileId: me.id,
+        displayName: me.displayName,
+        rank: me.rank,
+        role,
+        platoon: unit.platoon,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, unitName: lpUnitName(unit), role };
+    },
+  }),
+
+  lpLeaveUnit: defineAction({
+    description:
+      "Removes the signed-in member from their unit. The claiming leader can only leave once they are the last member — leaving then closes the unit and its portal records with it.",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpMembership(ctx, me.id);
+      if (!mine) throw new Error("You are not in a unit.");
+      if (mine.member.role === "leader") {
+        const others = await db
+          .select()
+          .from(schema.lpMembers)
+          .where(eq(schema.lpMembers.unitId, mine.unit.id));
+        if (others.length > 1) {
+          throw new Error(
+            "You claimed this unit, so you can't leave while members remain. Remove the members first, or hand the unit over by promoting a co-leader and having them re-claim once you close it.",
+          );
+        }
+        // Last member out closes the unit and its records.
+        const unitId = mine.unit.id;
+        const eventRows = await db.select().from(schema.lpEvents).where(eq(schema.lpEvents.unitId, unitId));
+        const pollRows = await db.select().from(schema.lpPolls).where(eq(schema.lpPolls.unitId, unitId));
+        const taskingRows = await db.select().from(schema.lpTaskings).where(eq(schema.lpTaskings.unitId, unitId));
+        const listingRows = await db.select().from(schema.lpListings).where(eq(schema.lpListings.unitId, unitId));
+        const musterRows = await db.select().from(schema.lpMusters).where(eq(schema.lpMusters.unitId, unitId));
+        const broadcastRows = await db.select().from(schema.lpBroadcasts).where(eq(schema.lpBroadcasts.unitId, unitId));
+        for (const e of eventRows) await db.delete(schema.lpEventRsvps).where(eq(schema.lpEventRsvps.eventId, e.id));
+        for (const p of pollRows) await db.delete(schema.lpPollResponses).where(eq(schema.lpPollResponses.pollId, p.id));
+        for (const t of taskingRows) await db.delete(schema.lpTaskingTargets).where(eq(schema.lpTaskingTargets.taskingId, t.id));
+        for (const l of listingRows) await db.delete(schema.lpClaims).where(eq(schema.lpClaims.listingId, l.id));
+        for (const m of musterRows) await db.delete(schema.lpMusterMarks).where(eq(schema.lpMusterMarks.musterId, m.id));
+        for (const b of broadcastRows) await db.delete(schema.lpBroadcastAcks).where(eq(schema.lpBroadcastAcks.broadcastId, b.id));
+        await db.delete(schema.lpEvents).where(eq(schema.lpEvents.unitId, unitId));
+        await db.delete(schema.lpPolls).where(eq(schema.lpPolls.unitId, unitId));
+        await db.delete(schema.lpTaskings).where(eq(schema.lpTaskings.unitId, unitId));
+        await db.delete(schema.lpListings).where(eq(schema.lpListings.unitId, unitId));
+        await db.delete(schema.lpMusters).where(eq(schema.lpMusters.unitId, unitId));
+        await db.delete(schema.lpBroadcasts).where(eq(schema.lpBroadcasts.unitId, unitId));
+        await db.delete(schema.lpChatMessages).where(eq(schema.lpChatMessages.unitId, unitId));
+        await db.delete(schema.lpPassdown).where(eq(schema.lpPassdown.unitId, unitId));
+        await db.delete(schema.lpMembers).where(eq(schema.lpMembers.unitId, unitId));
+        await db.delete(schema.lpUnits).where(eq(schema.lpUnits.id, unitId));
+      } else {
+        await db.delete(schema.lpMembers).where(eq(schema.lpMembers.id, mine.member.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpRotateJoinCode: defineAction({
+    description: "Rotates the unit's member join code (claiming leader only). The old code stops working immediately.",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true), joinCode: z.string() }),
+    async handler(ctx): Promise<{ ok: true; joinCode: string }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (mine.member.role !== "leader") throw new Error("Only the claiming leader can rotate the join code.");
+      const all = await db.select().from(schema.lpUnits);
+      let code = generateInviteCode();
+      while (all.some((u) => u.joinCode === code || u.leaderInviteCode === code)) code = generateInviteCode();
+      await db
+        .update(schema.lpUnits)
+        .set({ joinCode: code, updatedAt: new Date() })
+        .where(eq(schema.lpUnits.id, mine.unit.id));
+      ctx.invalidateQueries();
+      return { ok: true, joinCode: code };
+    },
+  }),
+
+  lpRemoveMember: defineAction({
+    description: "Removes a member from the unit (claiming leader only — the 'people who don't belong' control).",
+    request: z.object({ memberId: z.number().int().min(1) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (mine.member.role !== "leader") throw new Error("Only the claiming leader can remove members.");
+      const target = await lpMemberInUnit(ctx, mine.unit.id, args.memberId);
+      if (target.profileId === me.id) throw new Error("You can't remove yourself — use Leave Unit.");
+      await db.delete(schema.lpMembers).where(eq(schema.lpMembers.id, target.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpSetMemberRole: defineAction({
+    description:
+      "Promotes a member to the 'leaders' role or returns them to 'member' (claiming leader only). The claimer's own 'leader' role never changes here.",
+    request: z.object({
+      memberId: z.number().int().min(1),
+      role: z.enum(["leaders", "member"]),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (mine.member.role !== "leader") throw new Error("Only the claiming leader can change roles.");
+      const target = await lpMemberInUnit(ctx, mine.unit.id, args.memberId);
+      if (target.role === "leader") throw new Error("The claiming leader's role can't be changed.");
+      await db.update(schema.lpMembers).set({ role: args.role }).where(eq(schema.lpMembers.id, target.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpSetMemberPlacement: defineAction({
+    description:
+      "Places a member in the roster structure — platoon, squad, fire team (leader roles). Placement drives layered chat, platoon broadcasts, and tasking chain visibility.",
+    request: z.object({
+      memberId: z.number().int().min(1),
+      platoon: z.string().trim().max(60),
+      squad: z.string().trim().max(60),
+      fireTeam: z.string().trim().max(60),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can organize the roster.");
+      const target = await lpMemberInUnit(ctx, mine.unit.id, args.memberId);
+      await db
+        .update(schema.lpMembers)
+        .set({ platoon: args.platoon, squad: args.squad, fireTeam: args.fireTeam })
+        .where(eq(schema.lpMembers.id, target.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpAssignSponsor: defineAction({
+    description:
+      "Assigns (or clears, with a null sponsor) a sponsor for a member from the unit roster (leader roles). The sponsor sees the new join's name in their portal; the join's welcome packet is the unit board plus the First 30 Days path.",
+    request: z.object({
+      memberId: z.number().int().min(1),
+      sponsorProfileId: z.number().int().min(1).nullable(),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can assign sponsors.");
+      const target = await lpMemberInUnit(ctx, mine.unit.id, args.memberId);
+      if (args.sponsorProfileId !== null) {
+        const sponsor = await db
+          .select()
+          .from(schema.lpMembers)
+          .where(eq(schema.lpMembers.unitId, mine.unit.id));
+        if (!sponsor.some((s) => s.profileId === args.sponsorProfileId)) {
+          throw new Error("The sponsor must be a member of this unit.");
+        }
+        if (args.sponsorProfileId === target.profileId) throw new Error("A member can't sponsor themselves.");
+      }
+      await db
+        .update(schema.lpMembers)
+        .set({ sponsorProfileId: args.sponsorProfileId })
+        .where(eq(schema.lpMembers.id, target.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpUpdateBoard: defineAction({
+    description:
+      "Saves the pinned unit board — duty phone, chain of command, formation defaults, and links (leader roles). The board is every member's welcome packet anchor and the join code rides on it for the leader.",
+    request: z.object({
+      dutyPhone: z.string().trim().max(60),
+      chainOfCommand: z.string().trim().max(2000),
+      formationDefaults: z.string().trim().max(2000),
+      links: z.array(z.object({ label: z.string().trim().min(1).max(80), url: z.string().trim().min(1).max(500) })).max(12),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can edit the unit board.");
+      await db
+        .update(schema.lpUnits)
+        .set({
+          boardDutyPhone: args.dutyPhone,
+          boardChainOfCommand: args.chainOfCommand,
+          boardFormationDefaults: args.formationDefaults,
+          boardLinksJson: JSON.stringify(args.links),
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.lpUnits.id, mine.unit.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpPostBroadcast: defineAction({
+    description:
+      "Posts a one-way broadcast to the whole unit, one platoon, or the leaders channel (leader roles), with an optional acknowledge tap for the audience.",
+    request: z.object({
+      audience: z.enum(["unit", "platoon", "leaders"]),
+      platoon: z.string().trim().max(60).default(""),
+      title: z.string().trim().min(1).max(120),
+      body: z.string().trim().min(1).max(2000),
+      ackRequired: z.boolean().default(false),
+    }),
+    response: z.object({ ok: z.literal(true), broadcastId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; broadcastId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can post broadcasts.");
+      if (args.audience === "platoon" && !args.platoon) {
+        throw new Error("Pick the platoon this broadcast is for.");
+      }
+      const inserted = await db
+        .insert(schema.lpBroadcasts)
+        .values({
+          unitId: mine.unit.id,
+          authorProfileId: me.id,
+          authorName: lpDisplayName(mine.member),
+          audience: args.audience,
+          platoon: args.audience === "platoon" ? args.platoon : "",
+          title: args.title,
+          body: args.body,
+          ackRequired: args.ackRequired ? 1 : 0,
+        })
+        .returning({ id: schema.lpBroadcasts.id });
+      const row = inserted[0];
+      if (!row) throw new Error("The broadcast did not save. Try again.");
+      ctx.invalidateQueries();
+      return { ok: true, broadcastId: row.id };
+    },
+  }),
+
+  lpListBroadcasts: defineAction({
+    description:
+      "Broadcasts the signed-in member can see (unit-wide, their platoon's, and — for leader roles — the leaders channel), newest first, with acknowledge state. Leader roles also get the names of who has acknowledged; members never see the ack roster.",
+    request: z.object({}),
+    response: z.object({ broadcasts: z.array(lpBroadcastShape) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db
+        .select()
+        .from(schema.lpBroadcasts)
+        .where(eq(schema.lpBroadcasts.unitId, mine.unit.id))
+        .orderBy(desc(schema.lpBroadcasts.id))
+        .limit(100);
+      const visible = rows.filter((b) => {
+        if (b.audience === "unit") return true;
+        if (b.audience === "leaders") return lpIsLeaderRole(mine.member.role);
+        return lpIsLeaderRole(mine.member.role) || lpNorm(b.platoon) === lpNorm(mine.member.platoon);
+      });
+      const acks = await db.select().from(schema.lpBroadcastAcks);
+      const roster = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id));
+      const nameOf = (pid: number) => {
+        const r = roster.find((m) => m.profileId === pid);
+        return r ? lpDisplayName(r) : "A member";
+      };
+      return {
+        broadcasts: visible.map((b) => {
+          const bAcks = acks.filter((a) => a.broadcastId === b.id);
+          return {
+            id: b.id,
+            authorName: b.authorName,
+            audience: b.audience,
+            platoon: b.platoon,
+            title: b.title,
+            body: b.body,
+            ackRequired: b.ackRequired === 1,
+            ackedByMe: bAcks.some((a) => a.profileId === me.id),
+            ackCount: bAcks.length,
+            ackNames: lpIsLeaderRole(mine.member.role) ? bAcks.map((a) => nameOf(a.profileId)) : [],
+            createdAt: b.createdAt.toISOString(),
+          };
+        }),
+      };
+    },
+  }),
+
+  lpAckBroadcast: defineAction({
+    description: "Acknowledges a broadcast the signed-in member can see (the 'seen it' tap).",
+    request: z.object({ broadcastId: z.number().int().min(1) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db
+        .select()
+        .from(schema.lpBroadcasts)
+        .where(eq(schema.lpBroadcasts.id, args.broadcastId));
+      const b = rows[0];
+      if (!b || b.unitId !== mine.unit.id) throw new Error("That broadcast isn't in your unit.");
+      if (b.audience === "leaders" && !lpIsLeaderRole(mine.member.role)) {
+        throw new Error("That broadcast is for the leaders channel.");
+      }
+      if (b.audience === "platoon" && !lpIsLeaderRole(mine.member.role) && lpNorm(b.platoon) !== lpNorm(mine.member.platoon)) {
+        throw new Error("That broadcast is for another platoon.");
+      }
+      const existing = await db
+        .select()
+        .from(schema.lpBroadcastAcks)
+        .where(eq(schema.lpBroadcastAcks.broadcastId, b.id));
+      if (!existing.some((a) => a.profileId === me.id)) {
+        await db.insert(schema.lpBroadcastAcks).values({ broadcastId: b.id, profileId: me.id });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpGetRooms: defineAction({
+    description:
+      "The chat rooms the signed-in member belongs to, derived from their roster placement: fire team, squad, platoon, the in-unit leaders room (leader roles, OPSEC note pinned by the client), and any code-shared cross-unit leaders rooms they have joined.",
+    request: z.object({}),
+    response: z.object({ rooms: z.array(lpRoomShape) }),
+    async handler(ctx) {
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      return { rooms: await lpRoomsFor(ctx, mine.member) };
+    },
+  }),
+
+  lpGetMessages: defineAction({
+    description: "Messages in one of the signed-in member's chat rooms (access is re-checked server-side against their roster placement / room membership), oldest first.",
+    request: z.object({
+      roomKind: z.enum(["fireteam", "squad", "platoon", "leaders", "cross"]),
+      roomKey: z.string().max(200).default(""),
+      crossRoomId: z.number().int().min(1).nullable().default(null),
+    }),
+    response: z.object({ messages: z.array(lpMessageShape) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      await lpAssertRoomAccess(ctx, mine.member, args.roomKind, args.roomKey, args.crossRoomId);
+      const rows =
+        args.roomKind === "cross"
+          ? await db
+              .select()
+              .from(schema.lpChatMessages)
+              .where(eq(schema.lpChatMessages.crossRoomId, args.crossRoomId ?? -1))
+              .orderBy(asc(schema.lpChatMessages.id))
+              .limit(200)
+          : await db
+              .select()
+              .from(schema.lpChatMessages)
+              .where(
+                and(
+                  eq(schema.lpChatMessages.unitId, mine.unit.id),
+                  eq(schema.lpChatMessages.roomKind, args.roomKind),
+                  eq(schema.lpChatMessages.roomKey, args.roomKey),
+                ),
+              )
+              .orderBy(asc(schema.lpChatMessages.id))
+              .limit(200);
+      return {
+        messages: rows.map((m) => ({
+          id: m.id,
+          authorProfileId: m.authorProfileId,
+          authorName: m.authorName,
+          body: m.body,
+          mine: m.authorProfileId === me.id,
+          createdAt: m.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  lpPostMessage: defineAction({
+    description: "Posts a message to one of the signed-in member's chat rooms (access re-checked server-side).",
+    request: z.object({
+      roomKind: z.enum(["fireteam", "squad", "platoon", "leaders", "cross"]),
+      roomKey: z.string().max(200).default(""),
+      crossRoomId: z.number().int().min(1).nullable().default(null),
+      body: z.string().trim().min(1).max(2000),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      await lpAssertRoomAccess(ctx, mine.member, args.roomKind, args.roomKey, args.crossRoomId);
+      await db.insert(schema.lpChatMessages).values({
+        unitId: args.roomKind === "cross" ? null : mine.unit.id,
+        roomKind: args.roomKind,
+        roomKey: args.roomKind === "cross" ? "" : args.roomKey,
+        crossRoomId: args.roomKind === "cross" ? args.crossRoomId : null,
+        authorProfileId: me.id,
+        authorName: lpDisplayName(mine.member),
+        body: args.body,
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpCreateCrossRoom: defineAction({
+    description:
+      "Creates a code-shared cross-unit leaders room (leader roles only — locked decision 4: no directory, rooms exist only by shared code). The creator joins automatically; the room code is how other leaders get in.",
+    request: z.object({ name: z.string().trim().min(1).max(80) }),
+    response: z.object({ ok: z.literal(true), roomId: z.number(), code: z.string() }),
+    async handler(ctx, args): Promise<{ ok: true; roomId: number; code: string }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Cross-unit rooms are for leaders.");
+      const rooms = await db.select().from(schema.lpCrossRooms);
+      let code = generateInviteCode();
+      while (rooms.some((r) => r.code === code)) code = generateInviteCode();
+      const inserted = await db
+        .insert(schema.lpCrossRooms)
+        .values({ code, name: args.name, createdByProfileId: me.id })
+        .returning({ id: schema.lpCrossRooms.id });
+      const row = inserted[0];
+      if (!row) throw new Error("The room did not save. Try again.");
+      await db.insert(schema.lpCrossRoomMembers).values({ roomId: row.id, profileId: me.id });
+      ctx.invalidateQueries();
+      return { ok: true, roomId: row.id, code };
+    },
+  }),
+
+  lpJoinCrossRoom: defineAction({
+    description: "Joins a cross-unit leaders room by its shared code (leader roles only).",
+    request: z.object({ code: z.string().trim().min(4).max(24) }),
+    response: z.object({ ok: z.literal(true), roomName: z.string() }),
+    async handler(ctx, args): Promise<{ ok: true; roomName: string }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Cross-unit rooms are for leaders.");
+      const code = lpNormCode(args.code);
+      const rooms = await db.select().from(schema.lpCrossRooms);
+      const room = rooms.find((r) => r.code === code);
+      if (!room) throw new Error("That room code doesn't match a leaders room.");
+      const members = await db
+        .select()
+        .from(schema.lpCrossRoomMembers)
+        .where(eq(schema.lpCrossRoomMembers.roomId, room.id));
+      if (!members.some((m) => m.profileId === me.id)) {
+        await db.insert(schema.lpCrossRoomMembers).values({ roomId: room.id, profileId: me.id });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, roomName: room.name };
+    },
+  }),
+
+  lpCreateEvent: defineAction({
+    description:
+      "Creates a unit event (leader roles): date/time, location, uniform, what to bring, cost, and whether it's a family event. Events surface on members' Home and in the portal.",
+    request: z.object({
+      title: z.string().trim().min(1).max(120),
+      dateText: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date must be YYYY-MM-DD or empty"),
+      timeText: z.string().trim().max(40).default(""),
+      location: z.string().trim().max(200).default(""),
+      uniform: z.string().trim().max(200).default(""),
+      bring: z.string().trim().max(500).default(""),
+      costText: z.string().trim().max(80).default(""),
+      familyEvent: z.boolean().default(false),
+    }),
+    response: z.object({ ok: z.literal(true), eventId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; eventId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can post events.");
+      const inserted = await db
+        .insert(schema.lpEvents)
+        .values({
+          unitId: mine.unit.id,
+          createdByProfileId: me.id,
+          title: args.title,
+          dateText: args.dateText,
+          timeText: args.timeText,
+          location: args.location,
+          uniform: args.uniform,
+          bring: args.bring,
+          costText: args.costText,
+          familyEvent: args.familyEvent ? 1 : 0,
+        })
+        .returning({ id: schema.lpEvents.id });
+      const row = inserted[0];
+      if (!row) throw new Error("The event did not save. Try again.");
+      ctx.invalidateQueries();
+      return { ok: true, eventId: row.id };
+    },
+  }),
+
+  lpListEvents: defineAction({
+    description:
+      "The unit's events with headcount-only RSVP totals (member count + family count — no guest names, locked decision 3) and the signed-in member's own RSVP.",
+    request: z.object({}),
+    response: z.object({ events: z.array(lpEventShape) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db
+        .select()
+        .from(schema.lpEvents)
+        .where(eq(schema.lpEvents.unitId, mine.unit.id))
+        .orderBy(asc(schema.lpEvents.dateText), asc(schema.lpEvents.id));
+      const rsvps = await db.select().from(schema.lpEventRsvps);
+      return {
+        events: rows.map((e) => {
+          const eRsvps = rsvps.filter((r) => r.eventId === e.id);
+          const my = eRsvps.find((r) => r.profileId === me.id);
+          return {
+            id: e.id,
+            title: e.title,
+            dateText: e.dateText,
+            timeText: e.timeText,
+            location: e.location,
+            uniform: e.uniform,
+            bring: e.bring,
+            costText: e.costText,
+            familyEvent: e.familyEvent === 1,
+            memberTotal: eRsvps.reduce((s, r) => s + r.memberCount, 0),
+            familyTotal: eRsvps.reduce((s, r) => s + r.familyCount, 0),
+            myMemberCount: my ? my.memberCount : null,
+            myFamilyCount: my ? my.familyCount : null,
+            createdAt: e.createdAt.toISOString(),
+          };
+        }),
+      };
+    },
+  }),
+
+  lpRsvpEvent: defineAction({
+    description:
+      "Sets the signed-in member's headcount RSVP for a unit event: how many members and (for family events) how many family — counts only, never guest names.",
+    request: z.object({
+      eventId: z.number().int().min(1),
+      memberCount: z.number().int().min(0).max(50),
+      familyCount: z.number().int().min(0).max(50),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db.select().from(schema.lpEvents).where(eq(schema.lpEvents.id, args.eventId));
+      const e = rows[0];
+      if (!e || e.unitId !== mine.unit.id) throw new Error("That event isn't in your unit.");
+      const existing = await db
+        .select()
+        .from(schema.lpEventRsvps)
+        .where(eq(schema.lpEventRsvps.eventId, e.id));
+      const my = existing.find((r) => r.profileId === me.id);
+      if (args.memberCount === 0 && args.familyCount === 0) {
+        if (my) await db.delete(schema.lpEventRsvps).where(eq(schema.lpEventRsvps.id, my.id));
+      } else if (my) {
+        await db
+          .update(schema.lpEventRsvps)
+          .set({ memberCount: args.memberCount, familyCount: args.familyCount, updatedAt: new Date() })
+          .where(eq(schema.lpEventRsvps.id, my.id));
+      } else {
+        await db.insert(schema.lpEventRsvps).values({
+          eventId: e.id,
+          profileId: me.id,
+          memberCount: args.memberCount,
+          familyCount: args.familyCount,
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpSaveMuster: defineAction({
+    description:
+      "Saves a completed muster (leader roles): the roster marks (Present / Accounted for / UA / Unknown / Other + note) with a label and scope, into the unit's accountability history. UA and Unknown marks form the follow-up list.",
+    request: z.object({
+      label: z.string().trim().max(120).default(""),
+      scopeLabel: z.string().trim().max(120).default(""),
+      marks: z
+        .array(
+          z.object({
+            profileId: z.number().int().min(1),
+            status: z.enum(["present", "accounted", "ua", "unknown", "other"]),
+            note: z.string().trim().max(300).default(""),
+          }),
+        )
+        .min(1)
+        .max(500),
+    }),
+    response: z.object({ ok: z.literal(true), musterId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; musterId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can take a muster.");
+      const roster = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id));
+      const inserted = await db
+        .insert(schema.lpMusters)
+        .values({
+          unitId: mine.unit.id,
+          label: args.label,
+          scopeLabel: args.scopeLabel,
+          takenByProfileId: me.id,
+          takenByName: lpDisplayName(mine.member),
+        })
+        .returning({ id: schema.lpMusters.id });
+      const m = inserted[0];
+      if (!m) throw new Error("The muster did not save. Try again.");
+      for (const mark of args.marks) {
+        const member = roster.find((r) => r.profileId === mark.profileId);
+        if (!member) continue;
+        await db.insert(schema.lpMusterMarks).values({
+          musterId: m.id,
+          memberProfileId: mark.profileId,
+          memberName: lpDisplayName(member),
+          status: mark.status,
+          note: mark.note,
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, musterId: m.id };
+    },
+  }),
+
+  lpListMusters: defineAction({
+    description:
+      "The unit's muster history (leader roles — muster is the named-accountability tool), newest first, each with its summary counts and follow-up count.",
+    request: z.object({}),
+    response: z.object({ musters: z.array(lpMusterSummaryShape) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Muster history is a leaders' tool.");
+      const rows = await db
+        .select()
+        .from(schema.lpMusters)
+        .where(eq(schema.lpMusters.unitId, mine.unit.id))
+        .orderBy(desc(schema.lpMusters.id))
+        .limit(100);
+      const marks = await db.select().from(schema.lpMusterMarks);
+      return {
+        musters: rows.map((m) => {
+          const mMarks = marks.filter((x) => x.musterId === m.id);
+          const count = (s: string) => mMarks.filter((x) => x.status === s).length;
+          return {
+            id: m.id,
+            label: m.label,
+            scopeLabel: m.scopeLabel,
+            takenByName: m.takenByName,
+            present: count("present"),
+            accounted: count("accounted"),
+            ua: count("ua"),
+            unknown: count("unknown"),
+            other: count("other"),
+            total: mMarks.length,
+            followUpCount: count("ua") + count("unknown"),
+            shared: m.sharedAt !== null,
+            createdAt: m.createdAt.toISOString(),
+          };
+        }),
+      };
+    },
+  }),
+
+  lpGetMuster: defineAction({
+    description: "One muster's full marks plus its follow-up list (UA + Unknown, auto-collected) — leader roles only.",
+    request: z.object({ musterId: z.number().int().min(1) }),
+    response: z.object({
+      muster: lpMusterSummaryShape,
+      marks: z.array(lpMusterMarkShape),
+      followUps: z.array(lpMusterMarkShape),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Musters are a leaders' tool.");
+      const rows = await db.select().from(schema.lpMusters).where(eq(schema.lpMusters.id, args.musterId));
+      const m = rows[0];
+      if (!m || m.unitId !== mine.unit.id) throw new Error("That muster isn't in your unit.");
+      const markRows = await db
+        .select()
+        .from(schema.lpMusterMarks)
+        .where(eq(schema.lpMusterMarks.musterId, m.id))
+        .orderBy(asc(schema.lpMusterMarks.id));
+      const marks = markRows.map((x) => ({
+        profileId: x.memberProfileId,
+        memberName: x.memberName,
+        status: x.status,
+        note: x.note,
+      }));
+      const count = (s: string) => marks.filter((x) => x.status === s).length;
+      return {
+        muster: {
+          id: m.id,
+          label: m.label,
+          scopeLabel: m.scopeLabel,
+          takenByName: m.takenByName,
+          present: count("present"),
+          accounted: count("accounted"),
+          ua: count("ua"),
+          unknown: count("unknown"),
+          other: count("other"),
+          total: marks.length,
+          followUpCount: count("ua") + count("unknown"),
+          shared: m.sharedAt !== null,
+          createdAt: m.createdAt.toISOString(),
+        },
+        marks,
+        followUps: marks.filter((x) => x.status === "ua" || x.status === "unknown"),
+      };
+    },
+  }),
+
+  lpShareMuster: defineAction({
+    description: "Shares a muster's summary into the unit's leaders chat room (leader roles) and stamps the muster as shared.",
+    request: z.object({ musterId: z.number().int().min(1) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Musters are a leaders' tool.");
+      const rows = await db.select().from(schema.lpMusters).where(eq(schema.lpMusters.id, args.musterId));
+      const m = rows[0];
+      if (!m || m.unitId !== mine.unit.id) throw new Error("That muster isn't in your unit.");
+      const markRows = await db
+        .select()
+        .from(schema.lpMusterMarks)
+        .where(eq(schema.lpMusterMarks.musterId, m.id));
+      const count = (s: string) => markRows.filter((x) => x.status === s).length;
+      const followUps = markRows
+        .filter((x) => x.status === "ua" || x.status === "unknown")
+        .map((x) => `${x.memberName} (${x.status === "ua" ? "UA" : "Unknown"})`)
+        .join(", ");
+      const body =
+        `Muster ${m.label ? `“${m.label}” ` : ""}(${m.scopeLabel || "Whole unit"}) — ` +
+        `Present ${count("present")} · Accounted for ${count("accounted")} · UA ${count("ua")} · Unknown ${count("unknown")} · Other ${count("other")} of ${markRows.length}.` +
+        (followUps ? ` Follow-ups: ${followUps}.` : " No follow-ups.");
+      await db.insert(schema.lpChatMessages).values({
+        unitId: mine.unit.id,
+        roomKind: "leaders",
+        roomKey: "",
+        crossRoomId: null,
+        authorProfileId: me.id,
+        authorName: lpDisplayName(mine.member),
+        body,
+      });
+      await db.update(schema.lpMusters).set({ sharedAt: new Date() }).where(eq(schema.lpMusters.id, m.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpCreatePoll: defineAction({
+    description:
+      "Creates a poll (2–6 options) or a sign-up (no options — responding IS signing up) for the unit (leader roles).",
+    request: z.object({
+      kind: z.enum(["poll", "signup"]),
+      question: z.string().trim().min(1).max(200),
+      options: z.array(z.string().trim().min(1).max(80)).max(6).default([]),
+    }),
+    response: z.object({ ok: z.literal(true), pollId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; pollId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can post polls and sign-ups.");
+      if (args.kind === "poll" && args.options.length < 2) {
+        throw new Error("A poll needs at least two options.");
+      }
+      const inserted = await db
+        .insert(schema.lpPolls)
+        .values({
+          unitId: mine.unit.id,
+          authorProfileId: me.id,
+          authorName: lpDisplayName(mine.member),
+          kind: args.kind,
+          question: args.question,
+          optionsJson: JSON.stringify(args.kind === "poll" ? args.options : []),
+        })
+        .returning({ id: schema.lpPolls.id });
+      const row = inserted[0];
+      if (!row) throw new Error("The poll did not save. Try again.");
+      ctx.invalidateQueries();
+      return { ok: true, pollId: row.id };
+    },
+  }),
+
+  lpListPolls: defineAction({
+    description:
+      "The unit's polls and sign-ups with tallies and the signed-in member's own response. Poll results are counts; sign-ups list names (a sign-up is a name on a list by design).",
+    request: z.object({}),
+    response: z.object({ polls: z.array(lpPollShape) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db
+        .select()
+        .from(schema.lpPolls)
+        .where(eq(schema.lpPolls.unitId, mine.unit.id))
+        .orderBy(desc(schema.lpPolls.id))
+        .limit(100);
+      const responses = await db.select().from(schema.lpPollResponses);
+      const roster = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id));
+      const nameOf = (pid: number) => {
+        const r = roster.find((m) => m.profileId === pid);
+        return r ? lpDisplayName(r) : "A member";
+      };
+      return {
+        polls: rows.map((p) => {
+          const options = lpParseStringArray(p.optionsJson);
+          const pResp = responses.filter((r) => r.pollId === p.id);
+          const my = pResp.find((r) => r.profileId === me.id);
+          return {
+            id: p.id,
+            authorName: p.authorName,
+            kind: p.kind,
+            question: p.question,
+            options,
+            tallies: options.map((_, i) => pResp.filter((r) => r.choiceIndex === i).length),
+            totalResponses: pResp.length,
+            signupNames: p.kind === "signup" ? pResp.map((r) => nameOf(r.profileId)) : [],
+            myChoice: my ? my.choiceIndex : null,
+            closed: p.closed === 1,
+            mine: p.authorProfileId === me.id,
+            createdAt: p.createdAt.toISOString(),
+          };
+        }),
+      };
+    },
+  }),
+
+  lpRespondPoll: defineAction({
+    description: "Records (or changes) the signed-in member's response to an open poll or sign-up.",
+    request: z.object({
+      pollId: z.number().int().min(1),
+      choiceIndex: z.number().int().min(0).max(5),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db.select().from(schema.lpPolls).where(eq(schema.lpPolls.id, args.pollId));
+      const p = rows[0];
+      if (!p || p.unitId !== mine.unit.id) throw new Error("That poll isn't in your unit.");
+      if (p.closed === 1) throw new Error("That poll is closed.");
+      const options = lpParseStringArray(p.optionsJson);
+      if (p.kind === "poll" && args.choiceIndex >= options.length) throw new Error("Pick one of the listed options.");
+      const existing = await db
+        .select()
+        .from(schema.lpPollResponses)
+        .where(eq(schema.lpPollResponses.pollId, p.id));
+      const my = existing.find((r) => r.profileId === me.id);
+      if (my) {
+        await db
+          .update(schema.lpPollResponses)
+          .set({ choiceIndex: args.choiceIndex })
+          .where(eq(schema.lpPollResponses.id, my.id));
+      } else {
+        await db.insert(schema.lpPollResponses).values({
+          pollId: p.id,
+          profileId: me.id,
+          choiceIndex: args.choiceIndex,
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpClosePoll: defineAction({
+    description: "Closes a poll or sign-up (its author, or any leader role).",
+    request: z.object({ pollId: z.number().int().min(1) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db.select().from(schema.lpPolls).where(eq(schema.lpPolls.id, args.pollId));
+      const p = rows[0];
+      if (!p || p.unitId !== mine.unit.id) throw new Error("That poll isn't in your unit.");
+      if (p.authorProfileId !== me.id && !lpIsLeaderRole(mine.member.role)) {
+        throw new Error("Only the author or a leader can close it.");
+      }
+      await db.update(schema.lpPolls).set({ closed: 1 }).where(eq(schema.lpPolls.id, p.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpCreateTasking: defineAction({
+    description:
+      "Sends a tasking (leader roles): where to go, who to report to, what to do, what to bring, and when — to picked roster members. Each target acknowledges with a tap; targets' fire team and squad leaders see it automatically through the chain view in lpListTaskings.",
+    request: z.object({
+      title: z.string().trim().min(1).max(120),
+      whereText: z.string().trim().max(200).default(""),
+      reportTo: z.string().trim().max(120).default(""),
+      whatText: z.string().trim().max(1000).default(""),
+      bringText: z.string().trim().max(500).default(""),
+      whenText: z.string().trim().max(120).default(""),
+      targetProfileIds: z.array(z.number().int().min(1)).min(1).max(200),
+    }),
+    response: z.object({ ok: z.literal(true), taskingId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; taskingId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("Only leaders can send taskings.");
+      const roster = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id));
+      const valid = [...new Set(args.targetProfileIds)].filter((pid) =>
+        roster.some((r) => r.profileId === pid),
+      );
+      if (valid.length === 0) throw new Error("Pick at least one member of this unit.");
+      const inserted = await db
+        .insert(schema.lpTaskings)
+        .values({
+          unitId: mine.unit.id,
+          authorProfileId: me.id,
+          authorName: lpDisplayName(mine.member),
+          title: args.title,
+          whereText: args.whereText,
+          reportTo: args.reportTo,
+          whatText: args.whatText,
+          bringText: args.bringText,
+          whenText: args.whenText,
+        })
+        .returning({ id: schema.lpTaskings.id });
+      const row = inserted[0];
+      if (!row) throw new Error("The tasking did not save. Try again.");
+      for (const pid of valid) {
+        await db.insert(schema.lpTaskingTargets).values({ taskingId: row.id, profileId: pid });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, taskingId: row.id };
+    },
+  }),
+
+  lpListTaskings: defineAction({
+    description:
+      "Taskings the signed-in member can see: ones sent to them, ones they sent, and — for leaders — ones touching their chain (the claiming leader sees all; a co-leader sees taskings whose targets share their platoon, squad, or fire team). Each carries every target's acknowledge state, so a leader sees at a glance who hasn't confirmed.",
+    request: z.object({}),
+    response: z.object({ taskings: z.array(lpTaskingShape) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const myMember = mine.member;
+      const rows = await db
+        .select()
+        .from(schema.lpTaskings)
+        .where(eq(schema.lpTaskings.unitId, mine.unit.id))
+        .orderBy(desc(schema.lpTaskings.id))
+        .limit(100);
+      const targets = await db.select().from(schema.lpTaskingTargets);
+      const roster = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id));
+      const memberOf = (pid: number) => roster.find((r) => r.profileId === pid);
+      const sharesChain = (pid: number) => {
+        const t = memberOf(pid);
+        if (!t) return false;
+        if (myMember.role === "leader") return true;
+        return (
+          (t.platoon !== "" && lpNorm(t.platoon) === lpNorm(myMember.platoon)) ||
+          (t.squad !== "" && lpNorm(t.squad) === lpNorm(myMember.squad) && lpNorm(t.platoon) === lpNorm(myMember.platoon)) ||
+          (t.fireTeam !== "" &&
+            lpNorm(t.fireTeam) === lpNorm(myMember.fireTeam) &&
+            lpNorm(t.squad) === lpNorm(myMember.squad))
+        );
+      };
+      const visible = rows.filter((t) => {
+        const tTargets = targets.filter((x) => x.taskingId === t.id);
+        if (tTargets.some((x) => x.profileId === me.id)) return true;
+        if (t.authorProfileId === me.id) return true;
+        if (lpIsLeaderRole(myMember.role) && tTargets.some((x) => sharesChain(x.profileId))) return true;
+        return false;
+      });
+      return {
+        taskings: visible.map((t) => {
+          const tTargets = targets.filter((x) => x.taskingId === t.id);
+          const myTarget = tTargets.find((x) => x.profileId === me.id);
+          return {
+            id: t.id,
+            authorName: t.authorName,
+            title: t.title,
+            whereText: t.whereText,
+            reportTo: t.reportTo,
+            whatText: t.whatText,
+            bringText: t.bringText,
+            whenText: t.whenText,
+            targets: tTargets.map((x) => {
+              const m = memberOf(x.profileId);
+              return {
+                profileId: x.profileId,
+                name: m ? lpDisplayName(m) : "A member",
+                placement: m ? [m.platoon, m.squad, m.fireTeam].filter(Boolean).join(" · ") : "",
+                acked: x.ackAt !== null,
+              };
+            }),
+            sentByMe: t.authorProfileId === me.id,
+            targetedAtMe: Boolean(myTarget),
+            ackedByMe: myTarget ? myTarget.ackAt !== null : false,
+            createdAt: t.createdAt.toISOString(),
+          };
+        }),
+      };
+    },
+  }),
+
+  lpAckTasking: defineAction({
+    description: "Acknowledges a tasking sent to the signed-in member (the proof-of-receipt tap).",
+    request: z.object({ taskingId: z.number().int().min(1) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      await lpRequireMembership(ctx, me.id);
+      const rows = await db
+        .select()
+        .from(schema.lpTaskingTargets)
+        .where(eq(schema.lpTaskingTargets.taskingId, args.taskingId));
+      const mine = rows.find((r) => r.profileId === me.id);
+      if (!mine) throw new Error("That tasking wasn't sent to you.");
+      if (!mine.ackAt) {
+        await db
+          .update(schema.lpTaskingTargets)
+          .set({ ackAt: new Date() })
+          .where(eq(schema.lpTaskingTargets.id, mine.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpCreateListing: defineAction({
+    description:
+      "Posts a unit merchandise or money-collection listing (any member — the leader or the member running the sale). The collector and their Cash App / PayPal / Venmo handles ride on the listing; members pay the collector directly, outside the app — the portal only tracks claims, sent-marks, confirmations, and receipts.",
+    request: z.object({
+      title: z.string().trim().min(1).max(120),
+      description: z.string().trim().max(1000).default(""),
+      priceCents: z.number().int().min(0).max(100000000),
+      options: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+      deadlineText: z.string().trim().max(80).default(""),
+      collectorProfileId: z.number().int().min(1).nullable().default(null),
+      cashAppHandle: z.string().trim().max(60).default(""),
+      paypalHandle: z.string().trim().max(60).default(""),
+      venmoHandle: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ ok: z.literal(true), listingId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; listingId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const roster = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id));
+      const collector =
+        args.collectorProfileId !== null
+          ? roster.find((r) => r.profileId === args.collectorProfileId)
+          : mine.member;
+      if (!collector) throw new Error("The collector must be a member of this unit.");
+      const inserted = await db
+        .insert(schema.lpListings)
+        .values({
+          unitId: mine.unit.id,
+          authorProfileId: me.id,
+          title: args.title,
+          description: args.description,
+          priceCents: args.priceCents,
+          optionsJson: JSON.stringify(args.options),
+          deadlineText: args.deadlineText,
+          collectorProfileId: collector.profileId,
+          collectorName: lpDisplayName(collector),
+          cashAppHandle: args.cashAppHandle,
+          paypalHandle: args.paypalHandle,
+          venmoHandle: args.venmoHandle,
+        })
+        .returning({ id: schema.lpListings.id });
+      const row = inserted[0];
+      if (!row) throw new Error("The listing did not save. Try again.");
+      ctx.invalidateQueries();
+      return { ok: true, listingId: row.id };
+    },
+  }),
+
+  lpListListings: defineAction({
+    description:
+      "The unit's merch & money listings with claim tallies. The full claim roster (paid vs. outstanding) is returned only to the listing's author, its collector, and leader roles; every member always sees their own claims — a confirmed claim is the payer's receipt.",
+    request: z.object({}),
+    response: z.object({ listings: z.array(lpListingShape) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db
+        .select()
+        .from(schema.lpListings)
+        .where(eq(schema.lpListings.unitId, mine.unit.id))
+        .orderBy(desc(schema.lpListings.id))
+        .limit(100);
+      const claims = await db.select().from(schema.lpClaims);
+      return {
+        listings: rows.map((l) => {
+          const lClaims = claims.filter((c) => c.listingId === l.id);
+          const canSeeAll =
+            l.authorProfileId === me.id || l.collectorProfileId === me.id || lpIsLeaderRole(mine.member.role);
+          const visibleClaims = canSeeAll ? lClaims : lClaims.filter((c) => c.profileId === me.id);
+          return {
+            id: l.id,
+            authorProfileId: l.authorProfileId,
+            title: l.title,
+            description: l.description,
+            priceCents: l.priceCents,
+            options: lpParseStringArray(l.optionsJson),
+            deadlineText: l.deadlineText,
+            collectorProfileId: l.collectorProfileId,
+            collectorName: l.collectorName,
+            cashAppHandle: l.cashAppHandle,
+            paypalHandle: l.paypalHandle,
+            venmoHandle: l.venmoHandle,
+            closed: l.closed === 1,
+            claimCount: lClaims.length,
+            confirmedCount: lClaims.filter((c) => c.state === "confirmed").length,
+            canManage: canSeeAll,
+            claims: visibleClaims.map((c) => ({
+              id: c.id,
+              profileId: c.profileId,
+              memberName: c.memberName,
+              optionText: c.optionText,
+              quantity: c.quantity,
+              payMethod: c.payMethod,
+              state: c.state,
+              amountCents: c.amountCents,
+              sentAt: c.sentAt ? c.sentAt.toISOString() : null,
+              confirmedAt: c.confirmedAt ? c.confirmedAt.toISOString() : null,
+              mine: c.profileId === me.id,
+              createdAt: c.createdAt.toISOString(),
+            })),
+            createdAt: l.createdAt.toISOString(),
+          };
+        }),
+      };
+    },
+  }),
+
+  lpClaimItem: defineAction({
+    description:
+      "Claims an item on a listing (size/option + quantity) and picks how they'll pay the collector directly: Cash App, PayPal, Venmo, or cash (first-class — no handle needed).",
+    request: z.object({
+      listingId: z.number().int().min(1),
+      optionText: z.string().trim().max(40).default(""),
+      quantity: z.number().int().min(1).max(50).default(1),
+      payMethod: z.enum(["cashapp", "paypal", "venmo", "cash", "undecided"]).default("undecided"),
+    }),
+    response: z.object({ ok: z.literal(true), claimId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; claimId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db.select().from(schema.lpListings).where(eq(schema.lpListings.id, args.listingId));
+      const l = rows[0];
+      if (!l || l.unitId !== mine.unit.id) throw new Error("That listing isn't in your unit.");
+      if (l.closed === 1) throw new Error("That listing is closed.");
+      const inserted = await db
+        .insert(schema.lpClaims)
+        .values({
+          listingId: l.id,
+          profileId: me.id,
+          memberName: lpDisplayName(mine.member),
+          optionText: args.optionText,
+          quantity: args.quantity,
+          payMethod: args.payMethod,
+        })
+        .returning({ id: schema.lpClaims.id });
+      const row = inserted[0];
+      if (!row) throw new Error("The claim did not save. Try again.");
+      ctx.invalidateQueries();
+      return { ok: true, claimId: row.id };
+    },
+  }),
+
+  lpMarkClaimSent: defineAction({
+    description:
+      "The payer's 'Sent' tap on their own claim, after paying the collector directly (optionally setting/changing the pay method used). Cash claims skip this — the collector confirms cash in hand.",
+    request: z.object({
+      claimId: z.number().int().min(1),
+      payMethod: z.enum(["cashapp", "paypal", "venmo", "cash"]).nullable().default(null),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      await lpRequireMembership(ctx, me.id);
+      const rows = await db.select().from(schema.lpClaims).where(eq(schema.lpClaims.id, args.claimId));
+      const c = rows[0];
+      if (!c || c.profileId !== me.id) throw new Error("That claim isn't yours.");
+      if (c.state === "confirmed") throw new Error("That payment is already confirmed.");
+      await db
+        .update(schema.lpClaims)
+        .set({
+          state: "sent",
+          sentAt: new Date(),
+          ...(args.payMethod ? { payMethod: args.payMethod } : {}),
+        })
+        .where(eq(schema.lpClaims.id, c.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpConfirmClaim: defineAction({
+    description:
+      "The collector (or a leader role) confirms a payment: amount received + the auto-stamped date. Works for digital payments marked Sent and for cash paid in person — confirming generates the payer's receipt and files the record on the listing.",
+    request: z.object({
+      claimId: z.number().int().min(1),
+      amountCents: z.number().int().min(0).max(100000000),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db.select().from(schema.lpClaims).where(eq(schema.lpClaims.id, args.claimId));
+      const c = rows[0];
+      if (!c) throw new Error("That claim doesn't exist.");
+      const listingRows = await db.select().from(schema.lpListings).where(eq(schema.lpListings.id, c.listingId));
+      const l = listingRows[0];
+      if (!l || l.unitId !== mine.unit.id) throw new Error("That claim isn't in your unit.");
+      if (l.collectorProfileId !== me.id && !lpIsLeaderRole(mine.member.role)) {
+        throw new Error("Only the collector or a leader can confirm a payment.");
+      }
+      if (c.state === "confirmed") throw new Error("That payment is already confirmed.");
+      await db
+        .update(schema.lpClaims)
+        .set({
+          state: "confirmed",
+          amountCents: args.amountCents,
+          confirmedAt: new Date(),
+          confirmedByProfileId: me.id,
+        })
+        .where(eq(schema.lpClaims.id, c.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpCloseListing: defineAction({
+    description: "Closes a listing (its author, its collector, or a leader role). Claims and receipts stay on file after closing.",
+    request: z.object({ listingId: z.number().int().min(1) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      const rows = await db.select().from(schema.lpListings).where(eq(schema.lpListings.id, args.listingId));
+      const l = rows[0];
+      if (!l || l.unitId !== mine.unit.id) throw new Error("That listing isn't in your unit.");
+      if (l.authorProfileId !== me.id && l.collectorProfileId !== me.id && !lpIsLeaderRole(mine.member.role)) {
+        throw new Error("Only the poster, the collector, or a leader can close it.");
+      }
+      await db.update(schema.lpListings).set({ closed: 1 }).where(eq(schema.lpListings.id, l.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpListPassdown: defineAction({
+    description: "The unit passdown log (leader roles and duty only — members never see it), newest first.",
+    request: z.object({}),
+    response: z.object({
+      entries: z.array(
+        z.object({
+          id: z.number(),
+          authorName: z.string(),
+          body: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("The passdown log is for leaders and the duty.");
+      const rows = await db
+        .select()
+        .from(schema.lpPassdown)
+        .where(eq(schema.lpPassdown.unitId, mine.unit.id))
+        .orderBy(desc(schema.lpPassdown.id))
+        .limit(200);
+      return {
+        entries: rows.map((r) => ({
+          id: r.id,
+          authorName: r.authorName,
+          body: r.body,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  lpAddPassdown: defineAction({
+    description: "Adds a timestamped, author-stamped entry to the unit passdown log (leader roles).",
+    request: z.object({ body: z.string().trim().min(1).max(2000) }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("The passdown log is for leaders and the duty.");
+      await db.insert(schema.lpPassdown).values({
+        unitId: mine.unit.id,
+        authorProfileId: me.id,
+        authorName: lpDisplayName(mine.member),
+        body: args.body,
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  lpCheckinRollup: defineAction({
+    description:
+      "Battle Buddy check-in rollup for leaders (locked decision 1): COUNTS ONLY — how many unit members have checked in today and how many have not. No names, no statuses; 'Need to talk' keeps its existing buddy→squad routing and gains no audience here.",
+    request: z.object({ dayKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+    response: z.object({
+      totalMembers: z.number(),
+      checkedIn: z.number(),
+      notCheckedIn: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("You are not signed in.");
+      const mine = await lpRequireMembership(ctx, me.id);
+      if (!lpIsLeaderRole(mine.member.role)) throw new Error("The check-in rollup is a leaders' view.");
+      const roster = await db
+        .select()
+        .from(schema.lpMembers)
+        .where(eq(schema.lpMembers.unitId, mine.unit.id));
+      const ids = new Set(roster.map((r) => r.profileId));
+      const todays = await db.select().from(schema.checkins).where(eq(schema.checkins.dayKey, args.dayKey));
+      const checked = new Set(
+        todays.filter((c) => c.profileId !== null && ids.has(c.profileId)).map((c) => c.profileId),
+      );
+      return {
+        totalMembers: roster.length,
+        checkedIn: checked.size,
+        notCheckedIn: roster.length - checked.size,
+      };
+    },
+  }),
+
 } satisfies ActionsModule;

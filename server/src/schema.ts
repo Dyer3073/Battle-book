@@ -1519,3 +1519,308 @@ export const creatorAuditLog = sqliteTable("creator_audit_log", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+/* ------------------------- Leadership Portal ------------------------ */
+// The unit command hub (design note:
+// ~/workspace/military-app/leadership-portal/concept.md; built Dec 6,
+// 2026 with Christian's four locked decisions). Like the Outpost and
+// Creator Portal, EVERYTHING here lives in dedicated durable server
+// tables — never in per-profile app state — because a unit's roster,
+// musters, and money records must outlive any one member's profile.
+// Money itself stays OUTSIDE the app: lp_claims tracks claims,
+// sent-marks, and confirmations only; no funds ever move here.
+
+// A claimed unit. Identity is the hierarchy path (branch →
+// battalion/regiment → company → platoon); platoon may be "" when a
+// leader claims at company level. FIRST CLAIM WINS: the claim action
+// refuses a second claim on the same path — a later leader joins as a
+// co-leader via the leader invite code (leaderInviteCode), which the
+// claiming leader hands out and which grants the "leaders" role.
+export const lpUnits = sqliteTable("lp_units", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  branch: text("branch").notNull().default(""),
+  battalion: text("battalion").notNull().default(""),
+  company: text("company").notNull().default(""),
+  platoon: text("platoon").notNull().default(""),
+  // The member join code (rotatable by the leader) and the separate
+  // leader invite code (co-leader path, first-claim-wins model).
+  joinCode: text("join_code").notNull(),
+  leaderInviteCode: text("leader_invite_code").notNull(),
+  claimedByProfileId: integer("claimed_by_profile_id").notNull(),
+  // The pinned unit board.
+  boardDutyPhone: text("board_duty_phone").notNull().default(""),
+  boardChainOfCommand: text("board_chain_of_command").notNull().default(""),
+  boardFormationDefaults: text("board_formation_defaults").notNull().default(""),
+  // JSON array of { label, url }.
+  boardLinksJson: text("board_links_json").notNull().default("[]"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// One row per member of a unit. role: "leader" (the claimer),
+// "leaders" (promoted co-leaders), "member". platoon / squad /
+// fireTeam are the roster placement that drives layered chat,
+// broadcasts, and tasking chain visibility. sponsorProfileId is the
+// assigned sponsor's profile id (null until the leader assigns one).
+export const lpMembers = sqliteTable("lp_members", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  profileId: integer("profile_id").notNull(),
+  displayName: text("display_name").notNull().default(""),
+  rank: text("rank").notNull().default(""),
+  role: text("role", { enum: ["leader", "leaders", "member"] })
+    .notNull()
+    .default("member"),
+  platoon: text("platoon").notNull().default(""),
+  squad: text("squad").notNull().default(""),
+  fireTeam: text("fire_team").notNull().default(""),
+  sponsorProfileId: integer("sponsor_profile_id"),
+  joinedAt: integer("joined_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// One-way broadcasts: audience "unit" (everyone), "platoon" (one
+// platoon, named in platoon), or "leaders" (leader + leaders roles).
+export const lpBroadcasts = sqliteTable("lp_broadcasts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  authorProfileId: integer("author_profile_id").notNull(),
+  authorName: text("author_name").notNull().default(""),
+  audience: text("audience", { enum: ["unit", "platoon", "leaders"] }).notNull(),
+  platoon: text("platoon").notNull().default(""),
+  title: text("title").notNull().default(""),
+  body: text("body").notNull().default(""),
+  ackRequired: integer("ack_required").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const lpBroadcastAcks = sqliteTable("lp_broadcast_acks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  broadcastId: integer("broadcast_id").notNull(),
+  profileId: integer("profile_id").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Layered chat. In-unit rooms are derived from roster placement:
+// roomKind fireteam / squad / platoon keyed by roomKey (the placement
+// path), plus the in-unit leaders room (roomKey ""). Cross-unit
+// leaders rooms are code-shared (locked decision 4): unitId is null
+// and crossRoomId points at lp_cross_rooms.
+export const lpChatMessages = sqliteTable("lp_chat_messages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id"),
+  roomKind: text("room_kind", {
+    enum: ["fireteam", "squad", "platoon", "leaders", "cross"],
+  }).notNull(),
+  roomKey: text("room_key").notNull().default(""),
+  crossRoomId: integer("cross_room_id"),
+  authorProfileId: integer("author_profile_id").notNull(),
+  authorName: text("author_name").notNull().default(""),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const lpCrossRooms = sqliteTable("lp_cross_rooms", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  code: text("code").notNull(),
+  name: text("name").notNull().default(""),
+  createdByProfileId: integer("created_by_profile_id").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const lpCrossRoomMembers = sqliteTable("lp_cross_room_members", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  roomId: integer("room_id").notNull(),
+  profileId: integer("profile_id").notNull(),
+  joinedAt: integer("joined_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Unit events. RSVPs are HEADCOUNT ONLY (locked decision 3): a member
+// count plus a family count for family events — no guest names.
+export const lpEvents = sqliteTable("lp_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  createdByProfileId: integer("created_by_profile_id").notNull(),
+  title: text("title").notNull(),
+  dateText: text("date_text").notNull().default(""),
+  timeText: text("time_text").notNull().default(""),
+  location: text("location").notNull().default(""),
+  uniform: text("uniform").notNull().default(""),
+  bring: text("bring").notNull().default(""),
+  costText: text("cost_text").notNull().default(""),
+  familyEvent: integer("family_event").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const lpEventRsvps = sqliteTable("lp_event_rsvps", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  eventId: integer("event_id").notNull(),
+  profileId: integer("profile_id").notNull(),
+  memberCount: integer("member_count").notNull().default(1),
+  familyCount: integer("family_count").notNull().default(0),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Musters: the accountability history. Each muster saves with its
+// date/time and label; marks carry the one-tap status, and UA +
+// Unknown marks are the follow-up list (derived, never stored twice).
+export const lpMusters = sqliteTable("lp_musters", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  label: text("label").notNull().default(""),
+  scopeLabel: text("scope_label").notNull().default(""),
+  takenByProfileId: integer("taken_by_profile_id").notNull(),
+  takenByName: text("taken_by_name").notNull().default(""),
+  sharedAt: integer("shared_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const lpMusterMarks = sqliteTable("lp_muster_marks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  musterId: integer("muster_id").notNull(),
+  memberProfileId: integer("member_profile_id").notNull(),
+  memberName: text("member_name").notNull().default(""),
+  status: text("status", {
+    enum: ["present", "accounted", "ua", "unknown", "other"],
+  }).notNull(),
+  note: text("note").notNull().default(""),
+});
+
+// Polls (optionsJson = the choices) and sign-ups (kind "signup": a
+// response IS the sign-up, choiceIndex 0).
+export const lpPolls = sqliteTable("lp_polls", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  authorProfileId: integer("author_profile_id").notNull(),
+  authorName: text("author_name").notNull().default(""),
+  kind: text("kind", { enum: ["poll", "signup"] }).notNull(),
+  question: text("question").notNull(),
+  optionsJson: text("options_json").notNull().default("[]"),
+  closed: integer("closed").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const lpPollResponses = sqliteTable("lp_poll_responses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  pollId: integer("poll_id").notNull(),
+  profileId: integer("profile_id").notNull(),
+  choiceIndex: integer("choice_index").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Taskings: where / who to report to / what / bring + when, sent to
+// picked members; each target acknowledges with a tap (ackAt).
+export const lpTaskings = sqliteTable("lp_taskings", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  authorProfileId: integer("author_profile_id").notNull(),
+  authorName: text("author_name").notNull().default(""),
+  title: text("title").notNull(),
+  whereText: text("where_text").notNull().default(""),
+  reportTo: text("report_to").notNull().default(""),
+  whatText: text("what_text").notNull().default(""),
+  bringText: text("bring_text").notNull().default(""),
+  whenText: text("when_text").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const lpTaskingTargets = sqliteTable("lp_tasking_targets", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  taskingId: integer("tasking_id").notNull(),
+  profileId: integer("profile_id").notNull(),
+  ackAt: integer("ack_at", { mode: "timestamp_ms" }),
+});
+
+// Merch & money listings (unit store + Ball tickets / fees /
+// fundraisers). The collector's handles ride on the listing; members
+// pay the collector DIRECTLY, outside the app. priceCents is integer
+// cents; optionsJson carries sizes/options (may be empty).
+export const lpListings = sqliteTable("lp_listings", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  authorProfileId: integer("author_profile_id").notNull(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  priceCents: integer("price_cents").notNull().default(0),
+  optionsJson: text("options_json").notNull().default("[]"),
+  deadlineText: text("deadline_text").notNull().default(""),
+  collectorProfileId: integer("collector_profile_id").notNull(),
+  collectorName: text("collector_name").notNull().default(""),
+  cashAppHandle: text("cash_app_handle").notNull().default(""),
+  paypalHandle: text("paypal_handle").notNull().default(""),
+  venmoHandle: text("venmo_handle").notNull().default(""),
+  closed: integer("closed").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// A claim on a listing. Flow: claimed → (member pays the collector
+// directly) → sent (member's mark, or "pay with cash" chosen) →
+// confirmed (collector confirms; amountCents + confirmedAt are the
+// receipt's core). Cash is first-class: payMethod "cash" skips the
+// handle step and the collector confirms amount/date/who in the
+// portal. Every confirmed claim IS a receipt — the payer's proof —
+// and the full claim file stays on the listing after it closes.
+export const lpClaims = sqliteTable("lp_claims", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  listingId: integer("listing_id").notNull(),
+  profileId: integer("profile_id").notNull(),
+  memberName: text("member_name").notNull().default(""),
+  optionText: text("option_text").notNull().default(""),
+  quantity: integer("quantity").notNull().default(1),
+  payMethod: text("pay_method", {
+    enum: ["cashapp", "paypal", "venmo", "cash", "undecided"],
+  })
+    .notNull()
+    .default("undecided"),
+  state: text("state", { enum: ["claimed", "sent", "confirmed"] })
+    .notNull()
+    .default("claimed"),
+  amountCents: integer("amount_cents"),
+  sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+  confirmedAt: integer("confirmed_at", { mode: "timestamp_ms" }),
+  confirmedByProfileId: integer("confirmed_by_profile_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// The passdown log: timestamped, author-stamped, leaders/duty only.
+export const lpPassdown = sqliteTable("lp_passdown", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  unitId: integer("unit_id").notNull(),
+  authorProfileId: integer("author_profile_id").notNull(),
+  authorName: text("author_name").notNull().default(""),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

@@ -58,6 +58,26 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 6, 2026 — Leadership Portal un-buried ──
+  {
+    id: "wc-leadership-portal-home",
+    date: "2026-12-06", dateLabel: "Dec 6, 2026", at: Date.UTC(2026, 11, 6, 17, 0, 0),
+    tag: "IMPROVED",
+    title: "The Leadership Portal is no longer buried — a featured card on Home",
+    line: "The Leadership Portal used to sit as one tile deep in More, below the whole Career & PME section, and members who hadn't joined a unit yet had no signpost to it at all. Now, if you haven't claimed or joined a unit, Home carries a featured Leadership Portal card right below The Outpost — your unit's command hub, claim your unit or join one with its code — and tapping it opens the portal. Once you're in a unit, the \"From your unit\" card takes that slot as before. In More, the Leadership Portal tile also moves to the first spot in My Account. Nothing else moved: the portal itself, its codes, and its data are untouched.",
+    view: "leadership", openIn: M,
+  },
+
+  // ── Dec 6, 2026 — Leadership Portal ──
+  {
+    id: "wc-leadership-portal",
+    date: "2026-12-06", dateLabel: "Dec 6, 2026", at: Date.UTC(2026, 11, 6, 16, 0, 0),
+    tag: "NEW",
+    title: "The Leadership Portal — your unit's command hub is open",
+    line: "A new tile in More (My Account): a leader claims the unit from the hierarchy (branch → battalion/regiment → company → platoon) and gets a join code — first claim wins, and a second leader joins as a co-leader by the claimer's invite code. Members join by code (or the QR join poster at the duty desk), get a sponsor and the welcome packet (unit board + First 30 Days), and land on a roster organized by platoon, squad, and fire team. Inside: one-way broadcasts with acknowledge taps, layered chat from fire team up to the leaders channel (plus code-shared cross-unit leaders rooms — no directory), events with headcount-only RSVPs that surface on Home, the one-tap muster form (Present · Accounted for · UA · Unknown · Other, mark-all-present, UA + Unknown auto-collected into a follow-up list, saved as accountability history and shareable to the leaders channel), polls and sign-ups, taskings with proof of receipt that reach each member's fire team and squad leaders automatically, the pinned unit board, a passdown log for leaders and the duty, and unit merch & money collection — claim, pay the collector directly (Cash App, PayPal, Venmo, or cash), tap Sent, the collector confirms, and every confirmed payment becomes a receipt on file. Money itself never moves through the app. Leaders see Battle Buddy check-ins as counts only — no names, no statuses. Unofficial comms only: the portal never replaces official channels.",
+    view: "leadership", openIn: M,
+  },
+
   // ── Dec 5, 2026 — Today strip always shows ──
   {
     id: "wc-today-strip-always",
