@@ -22,14 +22,19 @@
 //       ctx.inference     -> unavailable: throws. refreshNews catches this
 //                            and skips distillation, exactly as it does
 //                            when inference fails inside Muse.
-//       ctx.agent / ctx.blobs / ctx.executePrivileged -> unavailable stubs;
-//                            no action in this app uses them.
+//       ctx.agent / ctx.blobs -> unavailable stubs; no action in this
+//                            app uses them.
+//       ctx.executePrivileged -> serves the one contract this app
+//                            declares (readCreatorSetupKey, for the
+//                            Creator Portal bootstrap) directly below;
+//                            any other contract stays unavailable.
 //
 // Run `bun run migrate` first (the Docker CMD does). The host refuses
 // nothing if the DB is empty — actions create rows lazily — but tables
 // must exist, hence migrations.
 
 import { existsSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDb } from "./db";
@@ -74,7 +79,28 @@ function buildCtx() {
     ),
     emit: () => {},
     invalidateQueries: () => {},
-    executePrivileged: unavailable("ctx.executePrivileged"),
+    // The one privileged contract this app declares: readCreatorSetupKey.
+    // In the Muse runtime a host service runs the handler in
+    // server/src/privileged.ts; in the standalone deployment this process
+    // IS the host, so serve that one contract directly with the same
+    // logic (CREATOR_SETUP_KEY env var first, then a creator-setup-key.txt
+    // file in the space directory, else ""). Every other contract keeps
+    // the unavailable error.
+    executePrivileged: async (contract: { name?: string }, args: { spaceDir?: string }) => {
+      if (contract?.name === "readCreatorSetupKey") {
+        const fromEnv = process.env.CREATOR_SETUP_KEY?.trim();
+        if (fromEnv) return { key: fromEnv };
+        try {
+          const raw = await readFile(join(args?.spaceDir ?? root, "creator-setup-key.txt"), "utf8");
+          return { key: raw.trim() };
+        } catch {
+          return { key: "" };
+        }
+      }
+      throw new Error(
+        "ctx.executePrivileged is not available in the standalone deployment (it is a Muse runtime service).",
+      );
+    },
   };
 }
 
