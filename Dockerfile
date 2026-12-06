@@ -2,15 +2,19 @@
 #
 # Bun is required, not optional: the app's server actions run on Bun
 # APIs (and the client bundle is produced by the SDK's Bun build), and
-# package.json pins bun@1.3.10 as its packageManager. Node cannot run
+# package.json pins bun@1.4.4 as its packageManager. Node cannot run
 # this app as-is.
-FROM oven/bun:1.3.10
+FROM oven/bun:1.4.4
 WORKDIR /app
 
 # Dependencies first (better layer caching). The @hatch/space-sdk
-# dependency is vendored at vendor/space-sdk.tgz — see README.
-COPY package.json bun.lock bunfig.toml ./
+# dependency is vendored at vendor/space-sdk.tgz — see README. The
+# tarball is stored base64-encoded (vendor/space-sdk.tgz.b64) so it can
+# be updated through text-only channels; decode-vendor.ts restores it
+# before install.
+COPY package.json bun.lock bunfig.toml decode-vendor.ts ./
 COPY vendor ./vendor
+RUN bun run decode-vendor.ts
 RUN bun install --frozen-lockfile
 
 # App source + the standalone host (standalone/) and migrations (drizzle/).
