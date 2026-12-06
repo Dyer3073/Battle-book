@@ -47,6 +47,10 @@ export type TraditionItem = {
    * polished ceremonial card — chevrons, title, and the paragraphs
    * exactly as written — never as a photo or a paraphrase. */
   paras?: string[];
+  /** Title printed on the ceremonial block when `paras` is set and
+   * the block is not the NCO Creed (the Oath of Enlistment cards):
+   * the block renders the title without the Creed's chevrons. */
+  parasTitle?: string;
   /** The pack's honesty flag / correction, rendered in an amber box. */
   flag?: string;
   links: TraditionLink[];
@@ -191,7 +195,125 @@ export const TRADITION_GROUPS: TraditionGroup[] = [
   },
 
   /* ---------------------------------------------------------------- */
-  /* Group 2 — Branch Traditions (13)                                  */
+  /* Group 2 — The Oath of Enlistment (6)                              */
+  /* ---------------------------------------------------------------- */
+  {
+    title: "The Oath of Enlistment",
+    note: "One oath, set by Congress: 10 U.S.C. § 502 prescribes a single text for every person enlisting in an armed force — the services do not keep different wordings, so the six cards below print the same statutory words under each branch's name. You speak your own name into the blank. The statute's own choice — “swear (or affirm)” — carries the same legal weight either way, and the oath closes “So help me God” as written. Enlistees take it on entering the Delayed Entry Program and again on the day they ship.",
+    entries: [
+      {
+        name: "Oath of Enlistment — Army",
+        branch: "Army",
+        labels: ["DOCUMENTED"],
+        labelNote: "DOCUMENTED — the oath's words are federal law, 10 U.S.C. § 502",
+        summary:
+          "The oath every Soldier swears on entering the Army — right hand raised, most often at MEPS, once into the Delayed Entry Program and again on ship day. The words are the statute's own; what makes it the Army's oath is the uniform of the person swearing it.",
+        paras: [
+          "I, ____________________, do solemnly swear (or affirm) that I will support and defend the Constitution of the United States against all enemies, foreign and domestic; that I will bear true faith and allegiance to the same; and that I will obey the orders of the President of the United States and the orders of the officers appointed over me, according to regulations and the Uniform Code of Military Justice. So help me God.",
+        ],
+        parasTitle: "OATH OF ENLISTMENT",
+        links: [
+          {
+            label: "10 U.S.C. § 502 — Enlistment oath: who may administer (U.S. Code, official text)",
+            url: "https://uscode.house.gov/us/usc/t10/s502/",
+          },
+        ],
+      },
+      {
+        name: "Oath of Enlistment — Marine Corps",
+        branch: "Marine Corps",
+        labels: ["DOCUMENTED"],
+        labelNote: "DOCUMENTED — the oath's words are federal law, 10 U.S.C. § 502",
+        summary:
+          "The oath every Marine swears before earning the title — administered at MEPS on entering the Delayed Entry Program and again on the day of shipping to recruit training. The Corps administers the statute's text exactly as Congress wrote it.",
+        paras: [
+          "I, ____________________, do solemnly swear (or affirm) that I will support and defend the Constitution of the United States against all enemies, foreign and domestic; that I will bear true faith and allegiance to the same; and that I will obey the orders of the President of the United States and the orders of the officers appointed over me, according to regulations and the Uniform Code of Military Justice. So help me God.",
+        ],
+        parasTitle: "OATH OF ENLISTMENT",
+        links: [
+          {
+            label: "10 U.S.C. § 502 — Enlistment oath: who may administer (U.S. Code, official text)",
+            url: "https://uscode.house.gov/us/usc/t10/s502/",
+          },
+        ],
+      },
+      {
+        name: "Oath of Enlistment — Navy",
+        branch: "Navy",
+        labels: ["DOCUMENTED"],
+        labelNote: "DOCUMENTED — the oath's words are federal law, 10 U.S.C. § 502",
+        summary:
+          "The oath every Sailor swears on joining the Navy — at MEPS into the Delayed Entry Program, and again on ship day before recruit training. One statutory text serves every armed force; the Navy's new accessions speak the same words as the other services'.",
+        paras: [
+          "I, ____________________, do solemnly swear (or affirm) that I will support and defend the Constitution of the United States against all enemies, foreign and domestic; that I will bear true faith and allegiance to the same; and that I will obey the orders of the President of the United States and the orders of the officers appointed over me, according to regulations and the Uniform Code of Military Justice. So help me God.",
+        ],
+        parasTitle: "OATH OF ENLISTMENT",
+        links: [
+          {
+            label: "10 U.S.C. § 502 — Enlistment oath: who may administer (U.S. Code, official text)",
+            url: "https://uscode.house.gov/us/usc/t10/s502/",
+          },
+        ],
+      },
+      {
+        name: "Oath of Enlistment — Air Force",
+        branch: "Air Force",
+        labels: ["DOCUMENTED"],
+        labelNote: "DOCUMENTED — the oath's words are federal law, 10 U.S.C. § 502",
+        summary:
+          "The oath every Airman swears on entering the Air Force — at MEPS into the Delayed Entry Program, and again on the day of shipping to Basic Military Training. The text is the one Congress set for all the armed forces in 10 U.S.C. § 502.",
+        paras: [
+          "I, ____________________, do solemnly swear (or affirm) that I will support and defend the Constitution of the United States against all enemies, foreign and domestic; that I will bear true faith and allegiance to the same; and that I will obey the orders of the President of the United States and the orders of the officers appointed over me, according to regulations and the Uniform Code of Military Justice. So help me God.",
+        ],
+        parasTitle: "OATH OF ENLISTMENT",
+        links: [
+          {
+            label: "10 U.S.C. § 502 — Enlistment oath: who may administer (U.S. Code, official text)",
+            url: "https://uscode.house.gov/us/usc/t10/s502/",
+          },
+        ],
+      },
+      {
+        name: "Oath of Enlistment — Space Force",
+        branch: "Space Force",
+        labels: ["DOCUMENTED"],
+        labelNote: "DOCUMENTED — the oath's words are federal law, 10 U.S.C. § 502",
+        summary:
+          "The oath every Guardian swears on entering the Space Force — the newest service administers the same statutory oath as the other five, at MEPS into the Delayed Entry Program and again on ship day. Many of the first Guardians had already spoken these words in another uniform before transferring.",
+        paras: [
+          "I, ____________________, do solemnly swear (or affirm) that I will support and defend the Constitution of the United States against all enemies, foreign and domestic; that I will bear true faith and allegiance to the same; and that I will obey the orders of the President of the United States and the orders of the officers appointed over me, according to regulations and the Uniform Code of Military Justice. So help me God.",
+        ],
+        parasTitle: "OATH OF ENLISTMENT",
+        links: [
+          {
+            label: "10 U.S.C. § 502 — Enlistment oath: who may administer (U.S. Code, official text)",
+            url: "https://uscode.house.gov/us/usc/t10/s502/",
+          },
+        ],
+      },
+      {
+        name: "Oath of Enlistment — Coast Guard",
+        branch: "Coast Guard",
+        labels: ["DOCUMENTED"],
+        labelNote: "DOCUMENTED — the oath's words are federal law, 10 U.S.C. § 502",
+        summary:
+          "The oath every Coast Guardsman swears on enlisting — the Coast Guard is one of the armed forces the statute names, and its recruits take the same oath at MEPS, into the Delayed Entry Program and again on the day they ship to Cape May.",
+        paras: [
+          "I, ____________________, do solemnly swear (or affirm) that I will support and defend the Constitution of the United States against all enemies, foreign and domestic; that I will bear true faith and allegiance to the same; and that I will obey the orders of the President of the United States and the orders of the officers appointed over me, according to regulations and the Uniform Code of Military Justice. So help me God.",
+        ],
+        parasTitle: "OATH OF ENLISTMENT",
+        links: [
+          {
+            label: "10 U.S.C. § 502 — Enlistment oath: who may administer (U.S. Code, official text)",
+            url: "https://uscode.house.gov/us/usc/t10/s502/",
+          },
+        ],
+      },
+    ],
+  },
+
+  /* ---------------------------------------------------------------- */
+  /* Group 3 — Branch Traditions (13)                                  */
   /* ---------------------------------------------------------------- */
   {
     title: "Branch Traditions",
@@ -404,7 +526,7 @@ export const TRADITION_GROUPS: TraditionGroup[] = [
   },
 
   /* ---------------------------------------------------------------- */
-  /* Group 3 — Culture & Custom (10)                                   */
+  /* Group 4 — Culture & Custom (10)                                   */
   /* ---------------------------------------------------------------- */
   {
     title: "Culture & Custom",

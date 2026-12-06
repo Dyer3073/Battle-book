@@ -6,7 +6,8 @@
 // mechanism Guided Paths uses). Library hits carry the entry id so the
 // Library opens straight onto that job.
 
-import { ALL_MOS_ENTRIES } from "./data";
+import { ALL_MOS_ENTRIES, GUIDES, PACK_ITEMS } from "./data";
+import { MONTH_NAMES, THIS_DAY_ENTRIES } from "./thisday";
 import { PATHS } from "./paths";
 import { BRANCH_BENEFITS, STATE_BENEFIT, UNIVERSAL_BENEFITS } from "./benefits";
 import { DEAL_PLATFORMS, FINDER_SOURCES, ONBASE_GROUPS, STANDING_PROGRAMS } from "./deals";
@@ -99,6 +100,9 @@ import { CHANNELS_SECTION } from "./channels";
 import { VOLUNTEER_CHECKLIST_LABEL, VOLUNTEER_READINESS, VOLUNTEER_SECTION } from "./volunteer";
 import { PME_SECTION } from "./pme";
 import { CPL_COURSE_TILE, CPL_SEARCH_KEYWORDS } from "./cplcourse";
+import { LIBRARY_ITEMS, LIBRARY_SHELVES } from "./libraryData";
+import { OUTPOST_PRODUCTS } from "./outpost";
+import { LANGUAGE_CONTENT, LANG_LEVEL_IDS, LANG_LEVEL_LABEL } from "./languageData";
 import { RELIEF_SECTION } from "./relief";
 import { CHAPLAINS_SECTION } from "./chaplains";
 import { HONORS_SECTION } from "./honors";
@@ -115,6 +119,25 @@ import { GO_SECTION } from "./generalorders";
 import { SPOUSEWORK_SECTION, CAREGIVER_SECTION } from "./gapSpouseCare";
 import { GERMANY_SECTION, CREDIT_SECTION, BARRACKS_SECTION, RETIREE_SECTION } from "./gapGermanyLife";
 import { DRILL, FIRSTAID, LANDNAV } from "./closureField";
+import {
+  AFRC_ENTRY,
+  BLM_CARD,
+  CAMPENDIUM_CARD,
+  FAMCAMPS,
+  GUIDE_BASE_TRAILS,
+  GUIDE_DISPERSED,
+  GUIDE_LNT,
+  GUIDE_OCONUS,
+  NPS_CARD,
+  ODR_ENTRY,
+  ROUTE_ONLY_PLATFORMS,
+  STATE_PARKS_CARD,
+  UNOFFICIAL_DIRECTORY,
+  USFS_CARD,
+  VERIFIED_SEARCH_PLATFORMS,
+} from "./trails";
+import { DECORATED_PROFILES, DOCUMENTED_STORIES, MOH_PROFILES, MOH_ROUTES } from "./warstories";
+import { DECK_TOPICS } from "./deckTopics";
 import { PHRASE_CARDS } from "./phrases";
 import { ENLISTED_PAY, OFFICER_PAY, OE_PAY, WARRANT_PAY } from "./paydata";
 import { PAY_NOTES_ENTRIES, PAY_ROUTER_ENTRIES } from "./paycharts";
@@ -148,6 +171,10 @@ export type SearchHit = {
    * Fitness view opens that tile straight onto the card. */
   fitId?: string;
   fitKind?: "exercise" | "warmup" | "stretch";
+  /** Fitness tile deep link for a whole tool that lives behind a
+   * Fitness hub tile rather than on a card (the Run Tracker): the
+   * Fitness view opens straight onto that tile. */
+  fitTile?: "runs";
   /** Nutrition card id + kind — the Nutrition tile inside Fitness
    * (member), the spouse Nutrition view, or the future shell's
    * prep-framing Nutrition education opens straight onto the card.
@@ -171,6 +198,18 @@ export type SearchHit = {
    * Member-only, like the rest of Field Tools: the field section
    * names are in neither the future nor the spouse search scope. */
   closureId?: string;
+  /** Field Tools tool key (the ToolKey union in FieldTools.tsx) —
+   * Field Tools opens straight onto that tool. Member-only, like
+   * the rest of Field Tools. */
+  toolId?: string;
+  /** Library item id (Library Phase 1) — the Library hub opens
+   * straight onto that item's detail in its shelf. The Library
+   * section names (Reading Room, Screen Room, Bible, Language Lab,
+   * Fieldcraft & Survival, Study Resources) are in NO spouse or
+   * future scope list, so these hits are member-only by default. */
+  libraryId?: string;
+  /** Library shelf id — the Library hub opens on that shelf. */
+  libraryShelf?: string;
   /** Extra match-only terms (aliases never printed as titles, e.g. the
    * civilian "Klemheist" spelling of the manual's Kleimhiest). */
   keywords?: string;
@@ -510,6 +549,22 @@ function buildIndex(): SearchHit[] {
   groupHits(out, "Find an Office, Number, or Service", "find", FIND_GROUPS);
   groupHits(out, "Change Your Job", "changejob", CHANGE_JOB_GROUPS);
   groupHits(out, "Switch Branches", "switchbranches", SWITCH_GROUPS);
+  /* The Oath of Enlistment (Dec 5, 2026) — the general hit is
+   * pushed BEFORE the per-branch tradition entries below so the
+   * bare phrase "oath of enlistment" lands on the oath group itself
+   * (all six branch cards print the same statutory text); the
+   * branch entries still win branch + oath queries on title match,
+   * and the Start Here MEPS pointer is the step-by-step context. */
+  out.push({
+    section: "Traditions & Lore",
+    view: "traditions",
+    title: "Oath of Enlistment",
+    anchor: "The Oath of Enlistment",
+    summary:
+      "The full text of the oath every enlistee swears, for all six branches — one statutory text set by Congress at 10 U.S.C. § 502: “I do solemnly swear (or affirm) that I will support and defend the Constitution of the United States against all enemies, foreign and domestic; that I will bear true faith and allegiance to the same…”",
+    keywords:
+      "oath enlistment swear affirm constitution 10 usc 502 army marine corps navy air force space force coast guard enlist swearing meps raised right hand so help me god oath of enlistment",
+  });
   groupHits(out, "Traditions & Lore", "traditions", TRADITION_GROUPS);
   groupHits(out, "Mail Call", "mailcall", MAIL_GROUPS);
 
@@ -557,6 +612,20 @@ function buildIndex(): SearchHit[] {
         ),
         anchor: belt.belt,
       });
+      // Per-technique hits (coverage audit P2, Dec 5, 2026): a
+      // named technique ("round kick") previously surfaced only
+      // its group. Each technique now carries its own hit,
+      // anchored to its belt — the deepest link the view offers.
+      for (const t of g.techniques) {
+        out.push({
+          section: "Hand-to-Hand Programs",
+          view: "combat",
+          title: t.name,
+          summary: clip(`${belt.belt} · ${g.family} · ${t.purpose}`),
+          anchor: belt.belt,
+          keywords: `${t.category} mcmap technique ${g.family}`.toLowerCase(),
+        });
+      }
     }
   }
   out.push({ section: "Hand-to-Hand Programs", view: "combat", title: MACP.name, summary: clip(MACP.purpose), anchor: "Army Combatives" });
@@ -598,23 +667,100 @@ function buildIndex(): SearchHit[] {
     });
   }
 
-  // Gear Search (member side) — stores route from the view itself (no
-  // anchor); guides anchor to their category group inside the view.
-  // Future-member search scope excludes this section, so the router
-  // and guides never surface for that track; the Before You Ship guide
-  // reaches future members through its Start Here card instead.
+  // Gear Search (member side) — since The Outpost absorbed it
+  // (Dec 5, 2026), its hits land in the Outpost view: stores anchor
+  // to the "Gear Search" area, guides to their category group inside
+  // it. Future-member search scope excludes this section, so the
+  // router and guides never surface for that track; the Before You
+  // Ship guide reaches future members through its Start Here card
+  // instead.
   for (const s of GEAR_STORES) {
-    out.push({ section: "Gear Search", view: "gear", title: s.name, summary: clip(`${s.eligibility} ${s.note}`) });
+    out.push({ section: "Gear Search", view: "outpost", title: s.name, summary: clip(`${s.eligibility} ${s.note}`), anchor: "Gear Search" });
   }
-  groupHits(
-    out,
-    "Gear Search",
-    "gear",
-    GEAR_GUIDE_GROUPS.map((g) => ({
-      title: `Gear guides — ${g.title}`,
-      entries: g.guides.map((guide) => ({ name: guide.title, summary: guide.summary })),
-    })),
-  );
+  // The guides carry "buying guide" as keywords (coverage audit,
+  // Dec 5, 2026): they ARE the app's buying guides, but the words
+  // appeared in no field, so "boots buying guide" matched only
+  // "boots" and fell short of every tier — the extra token sank
+  // the query. Built directly instead of through groupHits so the
+  // keywords ride along; titles/summaries/anchors unchanged.
+  for (const g of GEAR_GUIDE_GROUPS) {
+    for (const guide of g.guides) {
+      out.push({
+        section: "Gear Search",
+        view: "outpost",
+        title: guide.title,
+        summary: clip(guide.summary),
+        anchor: `Gear guides — ${g.title}`,
+        keywords: "buying guide gear guide buyers guide",
+      });
+    }
+  }
+
+  // The Outpost (member side) — the shop section. One door hit, one
+  // hit per catalog product (the eight approved designs + the two
+  // custom configurators), a challenge-coin batch hit (coins are
+  // Step 2 — the hit lands on the Shop with the batch note), a
+  // Gear Search door hit, and a My Orders hit. The section name is
+  // absent from the future/spouse scopes, so the shop never
+  // surfaces for those tracks.
+  out.push({
+    section: "The Outpost",
+    view: "outpost",
+    title: "The Outpost",
+    summary: clip(
+      "Battle Book's shop: the eight original designs, custom shirts and patches proofed before production, and Gear Search — all in one section.",
+    ),
+    keywords: "outpost shop store buy merch merchandise order orders",
+  });
+  for (const p of OUTPOST_PRODUCTS) {
+    out.push({
+      section: "The Outpost",
+      view: "outpost",
+      title: p.title,
+      summary: clip(`${p.subtitle}. ${p.description}`),
+      anchor: "Shop",
+      keywords:
+        p.route === "coin-batch"
+          ? "challenge coin coin batch pre-order preorder mint"
+          : p.kind === "custom-shirt"
+            ? "custom shirt t-shirt tee hoodie your own design text upload proof"
+            : p.kind === "custom-patch"
+              ? "custom patch morale patch embroidered woven pvc your own design proof"
+              : p.kind === "stock" && p.route === "pod"
+                ? "tee t-shirt shirt apparel"
+                : "patch morale patch embroidered pvc",
+    });
+  }
+  out.push({
+    section: "The Outpost",
+    view: "outpost",
+    title: "Challenge Coins — Pre-Order Batches",
+    summary: clip(
+      "The Outpost's three challenge coins are sold in pre-order batches, not one at a time — the first batch opens soon, and a batch that doesn't fund refunds in full.",
+    ),
+    anchor: "Shop",
+    keywords: "challenge coin coins batch pre-order preorder mint some gave all citizen soldier hurry up and wait",
+  });
+  out.push({
+    section: "The Outpost",
+    view: "outpost",
+    title: "Gear Search",
+    summary: clip(
+      "One search box routed to 12 outside gear stores, plus 10 buying guides — now living inside The Outpost, clearly marked as outside stores, never Outpost orders.",
+    ),
+    anchor: "Gear Search",
+    keywords: "gear search stores boots rucks uniforms buying guides outside stores",
+  });
+  out.push({
+    section: "The Outpost",
+    view: "outpost",
+    title: "My Orders — The Outpost",
+    summary: clip(
+      "Your Outpost orders: proof approvals, production state, carrier tracking, and the full timeline for everything you've ordered from the shop.",
+    ),
+    anchor: "My Orders",
+    keywords: "my orders order status tracking proof approval shipped delivered",
+  });
 
   // Medical Training & Certs (member side only) — one hit per entry,
   // anchored to its group inside the view. Future-member search scope
@@ -1257,6 +1403,61 @@ function buildIndex(): SearchHit[] {
     }
   }
 
+  // Swearing in at MEPS (coverage audit P2, Dec 5, 2026; retitled
+  // the same day when the oath itself became real content): the
+  // oath's full text now lives in Traditions & Lore (the general
+  // "Oath of Enlistment" hit above wins the bare phrase); this hit
+  // keeps the step-by-step context — USMEPCOM's own five-step MEPS
+  // sequence on the MEPS & the Delayed Entry Program card, where
+  // swearing in is Step 5.
+  out.push({
+    section: "Connect with a Recruiter",
+    view: "recruiters",
+    title: "Swearing In — Step 5 at MEPS",
+    summary: clip(
+      "Step 5 of USMEPCOM's own “A Day at the MEPS” sequence — aptitude testing, medical examination, job search, background screening, then the Oath of Enlistment — on the MEPS & the Delayed Entry Program card. The oath's full text is in Traditions & Lore.",
+    ),
+    anchor: "Before You Sign",
+    keywords: "oath of enlistment swear in swearing in enlistment oath meps dep",
+  });
+
+  // Field Tools — the 15 interactive tools themselves (coverage
+  // audit P1, Dec 5, 2026): the reference libraries inside Field
+  // Tools (Knots, Signals, the Closure Sweep sets, the Deck) were
+  // indexed, but the tools were not — searching "compass" or
+  // "morse code" found everything except the tool. One hit per
+  // tool, deep-landing on the tool itself (toolId). Names and
+  // blurbs mirror the TOOLS table in FieldTools.tsx. The section
+  // name "Field Tools" is in neither the future nor the spouse
+  // search scope — member-only, like the rest of the view.
+  const FIELD_TOOLS: { key: string; name: string; blurb: string; keywords: string }[] = [
+    { key: "compass", name: "Compass", blurb: "Heading in degrees and mils, with back azimuth", keywords: "compass heading degrees mils back azimuth direction north" },
+    { key: "redlight", name: "Red Lens Light", blurb: "Full-screen red light — steady, slow flash, SOS", keywords: "red lens light red light flashlight night dark adaptation sos flash torch" },
+    { key: "pace", name: "Pace Counter", blurb: "Digital ranger beads with your own pace count", keywords: "pace counter ranger beads pace count distance beads" },
+    { key: "zulu", name: "Zulu Clock & Converters", blurb: "Local and Zulu side by side, plus field conversions", keywords: "zulu clock converters utc gmt time zone conversion military time" },
+    { key: "light", name: "Light Data", blurb: "Sunrise, sunset, BMNT / EENT, and moon phase", keywords: "light data sunrise sunset bmnt eent moon phase illumination twilight" },
+    { key: "grid", name: "Grid Reference", blurb: "Your position as MGRS, plus GPS elevation, and a two-way converter", keywords: "grid reference mgrs gps position elevation converter coordinates location" },
+    { key: "comms", name: "Comms Card", blurb: "Phonetic alphabet, prowords, the 24-hour clock, and a Morse code chart with a text translator", keywords: "comms card morse code phonetic alphabet prowords 24-hour clock translator communications radio" },
+    { key: "calc", name: "Scientific Calculator", blurb: "Full calculator — trig, logs, powers, roots, memory keys", keywords: "scientific calculator trig logs powers roots memory math calculate" },
+    { key: "timer", name: "Timer", blurb: "Stopwatch with laps, countdown, and work / rest intervals", keywords: "timer stopwatch countdown laps intervals work rest clock" },
+    { key: "march", name: "March Calculator", blurb: "Distance, speed, and time — enter any two, get the third and your arrival", keywords: "march calculator distance speed time arrival movement rate" },
+    { key: "milrel", name: "Mil-Relation Estimator", blurb: "Range = size × 1000 ÷ mils — solve for range, size, or mils", keywords: "mil-relation mil relation estimator range size mils reticle ranging" },
+    { key: "load", name: "Load Calculator", blurb: "What you're carrying, totaled and as a share of your body weight", keywords: "load calculator weight carrying body weight ruck load total" },
+    { key: "watchbill", name: "Watchbill Builder", blurb: "Names, shift length, and days in — a full rotation table out, printable", keywords: "watchbill builder watch rotation shift schedule duty roster printable guard" },
+    { key: "hydration", name: "Hydration Tracker", blurb: "Your daily water goal and a tap-to-log running total", keywords: "hydration tracker water goal log intake drink dehydration" },
+    { key: "notes", name: "Field Notes", blurb: "Your private notebook — saved on your profile, never shared", keywords: "field notes notebook notes private journal write notebook" },
+  ];
+  for (const t of FIELD_TOOLS) {
+    out.push({
+      section: "Field Tools",
+      view: "fieldtools",
+      title: t.name,
+      summary: clip(t.blurb),
+      toolId: t.key,
+      keywords: t.keywords,
+    });
+  }
+
   // Knots (Field Tools) — one hit per library entry, deep-landing on
   // the knot's card. Aliases ride in keywords so the pack §16.7 name
   // collisions resolve: "Klemheist" lands on Kleimhiest, "becket bend"
@@ -1399,6 +1600,462 @@ function buildIndex(): SearchHit[] {
     });
   }
 
+  // Fieldcraft (coverage audit P1, Dec 5, 2026) — the view shipped
+  // with no hits at all: its four field guides (GUIDES in data.ts),
+  // the packing checklist, and the ruck planner were unfindable by
+  // name. Anchors are the view's own section labels.
+  out.push({
+    section: "Fieldcraft",
+    view: "fieldcraft",
+    // Bare title, matching the view's own header: "fieldcraft"
+    // typed plain is an exact-title (tier 0) match, ahead of the
+    // "Field …" MOS titles the word-prefix rule pulls in.
+    title: "Fieldcraft",
+    summary: clip(
+      "Packing lists, rucking, and field skills: the ruck packing checklist with live weight, the hike / ruck planner, and four short field guides.",
+    ),
+    keywords: "fieldcraft field skills packing rucking outdoors field guides",
+  });
+  const FIELD_GUIDE_KEYWORDS: Record<string, string> = {
+    "guide-hygiene": "field hygiene sanitation feet socks blister latrine hand washing field sickness",
+    "guide-cold": "cold weather layering frostbite hypothermia cold injury layers freezing",
+    "guide-landnav": "land navigation basics pace count map compass attack points handrails catching features orient the map",
+    "guide-ruck": "ruck marching ruck march pack weight boots socks posture hip belt build distance load",
+  };
+  for (const g of GUIDES) {
+    out.push({
+      section: "Fieldcraft",
+      view: "fieldcraft",
+      title: g.title,
+      summary: clip(g.body.join(" ")),
+      anchor: "Field guides",
+      keywords: FIELD_GUIDE_KEYWORDS[g.id] ?? "",
+    });
+  }
+  out.push({
+    section: "Fieldcraft",
+    view: "fieldcraft",
+    title: "Ruck / Packing Checklist — the field packing list",
+    summary: clip(
+      `The ${PACK_ITEMS.length}-item packing checklist: check items as you pack and the estimated ruck weight updates live, by category — carry, sleep, water & food, clothing, admin & hygiene, gear, navigation.`,
+    ),
+    anchor: "Ruck packing checklist",
+    keywords: "packing list pack list ruck checklist packing checklist kit list field packing what to pack",
+  });
+  out.push({
+    section: "Fieldcraft",
+    view: "fieldcraft",
+    title: "Hike / Ruck Planner",
+    summary: clip(
+      "Distance, pace, and elevation gain in — movement time and water needs out, with a hot-weather adjustment.",
+    ),
+    anchor: "Hike and ruck planner",
+    keywords: "ruck planner hike planner movement planner march planner plan a ruck movement time water",
+  });
+
+  // Field Cards (coverage completion, Dec 5, 2026) — the three
+  // fill-in cards FieldCardsSections renders at the foot of the
+  // Fieldcraft view (the 9-Line MEDEVAC Chart builder and the
+  // Range / Kill sketch cards, all saved to the member's field
+  // kit) shipped with no hits of their own: "medevac" landed on
+  // the Smart-Card Deck's printed panel and "sketch card" on a
+  // study-questions chapter. Anchors are the sections' own
+  // aria-labels, so the generic anchor scroll lands on the card.
+  out.push(
+    {
+      section: "Fieldcraft",
+      view: "fieldcraft",
+      title: "9-Line MEDEVAC Chart",
+      summary: clip(
+        "The fill-in 9-line MEDEVAC chart: pickup-site location, radio frequency and call sign, patients by precedence and by type, special equipment, pickup-site security, marking method, patient nationality and status, and NBC contamination or terrain — wartime and peacetime formats with the read-off summary, saved to your field kit.",
+      ),
+      anchor: "9-line MEDEVAC chart",
+      keywords: "9-line medevac chart builder nine line medevac request casevac field card field kit pickup site read-off",
+    },
+    {
+      section: "Fieldcraft",
+      view: "fieldcraft",
+      title: "Range Card",
+      summary: clip(
+        "The standard range card for a fighting position: your position in the center, left and right limits of your sector, and target reference points with azimuth, range, and description — sketch it here, keep it on your profile, print it like a Binder sheet.",
+      ),
+      anchor: "Range cards",
+      keywords: "range card sketch card sector sketch target reference points trp fighting position field card field kit",
+    },
+    {
+      section: "Fieldcraft",
+      view: "fieldcraft",
+      title: "Kill Card",
+      summary: clip(
+        "Your kill card: the serialized-gear card — every serialized item you are signed for, kept on your profile and printable. It holds your own personal data, visible only to you, and opens with a member or spouse profile.",
+      ),
+      anchor: "Kill card",
+      keywords: "kill card serialized gear serial numbers weapons card field card field kit",
+    },
+  );
+
+  // This Day in Military History (coverage audit P1, Dec 5, 2026)
+  // — the dated calendar had no hits at all. One section hit plus
+  // one hit per entry; the view opens on today's entry and carries
+  // the full calendar, so entry hits land on the view itself.
+  out.push({
+    section: "This Day in History",
+    view: "thisday",
+    title: "This Day in Military History",
+    summary: clip(
+      "A 90-entry sourced calendar — battles, firsts, Medal of Honor actions, milestones, and branch birthdays — matched to today's date, with the branch history commands' entry points for days with no entry.",
+    ),
+    keywords: "this day in history today in military history on this day anniversaries calendar history today",
+  });
+  for (const e of THIS_DAY_ENTRIES) {
+    const dateLabel = e.monthDay
+      ? `${MONTH_NAMES[Number(e.monthDay.slice(0, 2)) - 1]} ${Number(e.monthDay.slice(3, 5))}`
+      : "Memorial Day — last Monday in May";
+    out.push({
+      section: "This Day in History",
+      view: "thisday",
+      title: e.title,
+      summary: clip(`${dateLabel}, ${e.yearLabel ?? e.year} · ${e.branch} · ${e.category} · ${e.summary}`),
+      keywords: `${dateLabel} ${e.branch} ${e.category}`.toLowerCase(),
+    });
+  }
+
+  // Feature section hits (coverage audit P1/P2, Dec 5, 2026) —
+  // whole features that shipped with no search row: News, Check-In
+  // & Squads, Battle Buddy, Find a Mentor, Find Your People, War
+  // Stories, Wall of Honor, Spouse Connect, and the personal tools
+  // (Deadlines & Countdowns, My Emergency Card, VA Claim Tracker).
+  // Their contents are personal or server-fed and stay unindexed;
+  // the features themselves are findable by name. None of these
+  // section names sits in a scoped shell's list, so the scoped
+  // shells are unchanged; member search is unfiltered.
+  out.push(
+    {
+      section: "News",
+      view: "news",
+      title: "News — stories from the verified source list",
+      summary: clip(
+        "The latest stories from Battle Book's verified source list, filtered to your branch, with official messages — For You, Branch, Pay, and Veterans tabs, plus your saved stories.",
+      ),
+      keywords: "news headlines stories latest updates official messages current events articles",
+    },
+    {
+      section: "Check-In & Squads",
+      view: "checkin",
+      title: "Check-In & Squads — your daily check-in and your squad",
+      summary: clip(
+        "Check in each day — Good, Rough day, Need to talk, or Going Dark with a return date — and keep your squad in view. Your own squad only: no strangers, no feed, no location. The Veterans Crisis Line (988, press 1) stays pinned.",
+      ),
+      keywords: "check-in check in squads squad daily check in status going dark rough day need to talk squad check-in",
+    },
+    {
+      section: "Battle Buddy",
+      view: "buddy",
+      title: "Battle Buddy — ask anything",
+      summary: clip(
+        "Ask anything — answers come from Battle Book's own sections, with a link to where it found them. Or just talk; no task required.",
+      ),
+      keywords: "battle buddy ask anything assistant chat help questions ai buddy",
+    },
+    {
+      section: "Find a Mentor",
+      view: "mentors",
+      title: "Find a Mentor",
+      summary: clip(
+        "Members who've been where you are, by branch, job, and topic — listings reviewed before they publish, requests and connections kept inside the app.",
+      ),
+      keywords: "find a mentor mentors mentorship guidance career advice been there mentor",
+    },
+    {
+      section: "Find Your People",
+      view: "people",
+      title: "Find Your People",
+      summary: clip(
+        "An opt-in directory of past and current service members up for mentorship, workouts and rucks, hunting and fishing, work talk, or just someone to talk to — reviewed listings, and mutual accept before a private connection opens in Check-In.",
+      ),
+      keywords: "find your people directory connect members community meet people directory",
+    },
+    {
+      section: "War Stories",
+      view: "warstories",
+      title: "War Stories",
+      summary: clip(
+        "Documented stories from official sources, Medal of Honor profiles, the most decorated — unranked — and member stories, reviewed before they publish.",
+      ),
+      keywords: "war stories medal of honor profiles most decorated member stories stories",
+    },
+    {
+      section: "Wall of Honor",
+      view: "wallofhonor",
+      title: "Wall of Honor",
+      summary: clip(
+        "A quiet wall of member tributes to the fallen — add a name, light a candle, and remember them on their day.",
+      ),
+      keywords: "wall of honor fallen tributes remember candle memorial names honor wall",
+    },
+    {
+      section: "Spouse Connect",
+      view: "spouseconnect",
+      title: "Spouse Connect",
+      summary: clip(
+        "The spouses-only directory: spouses finding spouses who are living the same life — same branch, same season of it — to talk to, hang out with, or get through a deployment alongside.",
+      ),
+      keywords: "spouse connect spouses directory connect spouses community deployment friends spouse",
+    },
+    {
+      section: "Deadlines & Countdowns",
+      view: "deadlines",
+      title: "Deadlines & Countdowns",
+      summary: clip(
+        "Your countdowns from your own dates: TAP, SkillBridge, the BDD window, intent-to-file expiry, ID card, and the January FPCA.",
+      ),
+      keywords: "deadlines countdowns countdown due dates tap skillbridge bdd intent to file id card fpca expiry reminders",
+    },
+    {
+      section: "My Emergency Card",
+      view: "emergency",
+      title: "My Emergency Card",
+      summary: clip(
+        "Your private quick card: up to three emergency contacts with one-tap call buttons, your unit, self-reported blood type, allergies, and medications — filled in by you, visible only to you, never shared.",
+      ),
+      keywords: "my emergency card emergency contacts blood type allergies medications ice card quick card",
+    },
+    {
+      section: "VA Claim Tracker",
+      view: "claimtracker",
+      title: "VA Claim Tracker",
+      summary: clip(
+        "Your private organizer for your own claims — stage, key dates, the intent-to-file one-year countdown, and an evidence checklist. Yours only, never shared, and not VA's status.",
+      ),
+      keywords: "va claim tracker claim tracker disability claim stage intent to file evidence checklist claims tracking",
+    },
+    {
+      section: "My Service Timeline",
+      view: "timeline",
+      title: "My Service Timeline",
+      summary: clip(
+        "Your private career keepsake — the day you joined, boot camp, units, deployments, promotions, and the day it ended — oldest first, printable, and never shown to anyone else.",
+      ),
+      keywords: "my service timeline career timeline service timeline keepsake joined boot camp units deployments promotions printable",
+    },
+    {
+      section: "Send Feedback",
+      view: "feedback",
+      title: "Send Feedback",
+      summary: clip(
+        "Tell the owner what's working, what's broken, what's missing, or what needs correcting in Battle Book.",
+      ),
+      keywords: "send feedback feedback report a problem suggestion correction contact the owner inbox",
+    },
+  );
+
+  // Trails & Camping (coverage completion, Dec 5, 2026) — the
+  // whole section shipped with NO hits at all: "trails", "camping",
+  // and "famcamp" found everything except the finder, and
+  // "alltrails" / "hipcamp" / "odr" / "blm" found nothing. One hit
+  // per platform, official route, military-camping card, and guide,
+  // built from trails.ts itself. Titles are the cards' own names
+  // verbatim — TrailsView opens the tile that holds the card whose
+  // name the hit carries (its focusCard mechanism, driven from
+  // handleSearchHit via pendingCard). The section is open to all
+  // three tracks, so "Trails & Camping" joins FUTURE_SEARCH_SECTIONS
+  // and both Buddy scopes alongside this block.
+  out.push({
+    section: "Trails & Camping",
+    view: "trails",
+    title: "Trails & Camping",
+    summary: clip(
+      "The finder for trails, campsites, and military camping — for members, spouses, and future members alike. Type a place and it builds the real platforms' own search links; the platforms hold the live data, and this section routes you to them honestly.",
+    ),
+    keywords:
+      "trails camping campsites hiking campgrounds finder outdoor recreation famcamps dispersed camping leave no trace find trails campsites near me",
+  });
+  for (const p of VERIFIED_SEARCH_PLATFORMS) {
+    out.push({
+      section: "Trails & Camping",
+      view: "trails",
+      title: p.name,
+      summary: clip(`${p.coverage} ${p.lists}`),
+      keywords:
+        p.id === "recreation-gov"
+          ? "recreation.gov recreation gov federal campgrounds booking permits passes national parks forest service blm"
+          : p.id === "the-dyrt"
+            ? "the dyrt dyrt campgrounds camping reviews dispersed famcamps"
+            : "hiking project rei trails trail maps gps tracks hiking",
+    });
+  }
+  for (const card of [NPS_CARD, CAMPENDIUM_CARD, STATE_PARKS_CARD, USFS_CARD, BLM_CARD]) {
+    out.push({
+      section: "Trails & Camping",
+      view: "trails",
+      title: card.name,
+      summary: clip(`${card.coverage} ${card.lists}`),
+      keywords:
+        card.id === "nps"
+          ? "national park service nps park finder parks findapark national parks"
+          : card.id === "campendium"
+            ? "campendium campgrounds dispersed camping boondocking dump stations cell coverage"
+            : card.id === "state-parks"
+              ? "state parks state park systems find a park official state campgrounds"
+              : card.id === "usfs"
+                ? "forest service usfs national forests recreation trails campgrounds"
+                : "blm bureau of land management public land visit campgrounds dispersed",
+    });
+  }
+  for (const p of ROUTE_ONLY_PLATFORMS) {
+    out.push({
+      section: "Trails & Camping",
+      view: "trails",
+      title: p.name,
+      summary: clip(`${p.coverage} ${p.lists}`),
+      keywords:
+        p.id === "alltrails"
+          ? "alltrails trails hiking trail maps elevation conditions"
+          : p.id === "reserveamerica"
+            ? "reserveamerica campground reservations state parks booking"
+            : p.id === "hipcamp"
+              ? "hipcamp private land camping farms ranches vineyards instant book"
+              : p.id === "ioverlander"
+                ? "ioverlander overlanding wild camping international overlander spots"
+                : p.id === "park4night"
+                  ? "park4night motorhome campervan rv overnight parking europe aires"
+                  : "gaia gps hike directory topo maps navigation route planning",
+    });
+  }
+  out.push(
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: FAMCAMPS.name,
+      summary: clip(FAMCAMPS.what),
+      keywords: "famcamp famcamps military camping installation campgrounds rv parks mwr campground eligibility check ahead",
+    },
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: AFRC_ENTRY.name,
+      summary: clip(AFRC_ENTRY.body),
+      keywords: "afrc armed forces recreation centers shades of green hale koa edelweiss dragon hill resorts lodging",
+    },
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: ODR_ENTRY.name,
+      summary: clip(ODR_ENTRY.body),
+      keywords: "odr outdoor recreation rentals gear rental tents sleeping bags canoes kayaks campers boats mwr trips",
+    },
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: UNOFFICIAL_DIRECTORY.name,
+      summary: clip(UNOFFICIAL_DIRECTORY.body),
+      keywords: "militarycampgrounds.us unofficial military campgrounds directory rv parks verify with the base",
+    },
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: GUIDE_DISPERSED.name,
+      summary: clip(GUIDE_DISPERSED.intro),
+      keywords: "dispersed camping public land blm forest service 14 days permits lotteries free camping boondocking mvum",
+    },
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: GUIDE_BASE_TRAILS.name,
+      summary: clip(GUIDE_BASE_TRAILS.start),
+      keywords: "trails on base near bases installation trails range safety training areas closed ordnance isportsman hunting fishing",
+    },
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: GUIDE_OCONUS.name,
+      summary: clip(GUIDE_OCONUS.coverage),
+      keywords: "camping outside the united states overseas international wild camping legality sofa liberty policy off base",
+    },
+    {
+      section: "Trails & Camping",
+      view: "trails",
+      title: GUIDE_LNT.name,
+      summary: clip(GUIDE_LNT.intro),
+      keywords: "leave no trace seven principles lnt outdoor ethics pack it out durable surfaces campfire wildlife",
+    },
+  );
+
+  // War Stories (coverage completion, Dec 5, 2026) — the section
+  // carried only its one feature hit: the documented stories, the
+  // Medal of Honor routes and profiles, and the most-decorated
+  // profiles had no hits of their own, so "audie murphy" found
+  // nothing and "mary walker" found Maryland. One hit per item,
+  // landing on the view (the This Day in History precedent — the
+  // view carries the full collection). Member-only: the section
+  // name is in no scoped shell's list.
+  for (const s of DOCUMENTED_STORIES) {
+    out.push({
+      section: "War Stories",
+      view: "warstories",
+      title: s.title,
+      summary: clip(`${s.person} · ${s.branch} · ${s.era} · ${s.summary}`),
+      keywords: `${s.person} ${s.branch} ${s.era} documented story war stories`.toLowerCase(),
+    });
+  }
+  for (const r of MOH_ROUTES) {
+    out.push({
+      section: "War Stories",
+      view: "warstories",
+      title: r.name,
+      summary: clip(r.summary),
+      keywords: "medal of honor recipients database lookup cmohs valor route",
+    });
+  }
+  for (const p of MOH_PROFILES) {
+    out.push({
+      section: "War Stories",
+      view: "warstories",
+      title: p.name,
+      summary: clip(`${p.rank} · ${p.branch} · ${p.conflict} · ${p.placeDate} · ${p.summary}`),
+      keywords: "medal of honor recipient profile moh citation",
+    });
+  }
+  for (const p of DECORATED_PROFILES) {
+    out.push({
+      section: "War Stories",
+      view: "warstories",
+      title: p.name,
+      summary: clip(`${p.branch} · ${p.era} · ${p.decorations}`),
+      keywords: "most decorated unranked decorated profile war stories",
+    });
+  }
+
+  // 1371 Source Decks (coverage completion, Dec 5, 2026) — the
+  // topic index inside the 1371 Combat Engineer Library entry
+  // (DeckTopicSearch: 166 topics, each opening its deck on the
+  // exact slide) was reachable only from inside the entry:
+  // "revetment" and "breaching" found nothing from Home. One hit
+  // per topic plus one for the index itself, all deep-linking to
+  // the entry that holds it (mosId). The deck search renders on
+  // the member layer only, so the section name stays out of every
+  // scoped shell's list.
+  out.push({
+    section: "1371 Source Decks",
+    view: "mos",
+    title: "Search the Source Decks — 1371 Combat Engineer",
+    summary: clip(
+      `The topic index of the USMC 1371 Combat Engineer source decks: ${DECK_TOPICS.length} topics across the decks — tap a topic inside the 1371 entry to open it on the exact slide.`,
+    ),
+    mosId: "usmc-1371",
+    keywords: "1371 source decks slides topic index combat engineer decks deck topics search the decks",
+  });
+  for (const t of DECK_TOPICS) {
+    out.push({
+      section: "1371 Source Decks",
+      view: "mos",
+      title: t.topic,
+      summary: clip(`${t.deckTitle} · ${t.slideStart === t.slideEnd ? `Slide ${t.slideStart}` : `Slides ${t.slideStart}–${t.slideEnd}`}`),
+      mosId: "usmc-1371",
+      keywords: t.keywords.toLowerCase(),
+    });
+  }
+
   // My Binder + What Changed + the Benefits household scope — the
   // Nov 10 features (final-phase find, Nov 10, 2026): these views
   // shipped with NO search rows at all, so "what changed", "my
@@ -1457,6 +2114,24 @@ function buildIndex(): SearchHit[] {
       keywords: "smart-card deck pocket deck printable cards cut guides medevac kill card range card signals knots comms",
     });
   }
+
+  // Run Tracker — the Fitness hub's GPS tool has no reference cards
+  // of its own, so without this hit "run tracker" surfaced exercise
+  // cards instead of the tool itself. One feature hit, deep-linked
+  // onto the runs tile (fitTile). Section name "Fitness" is in
+  // neither the future nor the spouse search scope — the tracker is
+  // a member profile tool.
+  out.push({
+    section: "Fitness",
+    view: "fitness",
+    title: "Run Tracker",
+    summary: clip(
+      "GPS runs with live time, distance, and pace and your route drawn as you run; Runner Navigation with foot-path routing and turn cues; Chase the Standard ghost pace; weekly missions, the branch run-rank ladder, the ribbon rack, and the virtual marches (Bataan, the Crucible, Okinawa, Nijmegen). Saved runs with route replay stay private to your profile.",
+    ),
+    fitTile: "runs",
+    keywords:
+      "run tracker gps run running log runs jogging miles pace route navigation chase the standard ghost pace missions run rank ribbons virtual march bataan crucible okinawa nijmegen saved runs route replay",
+  });
 
   // Fitness Calculators — one hit per calculator/checker/entry, anchored
   // to its group (U.S. Tests / SOF & Assessment Checkers / Allied Tests)
@@ -1866,6 +2541,79 @@ function buildIndex(): SearchHit[] {
     });
   }
 
+  // EPME4000 study pack (Dec 5, 2026) — the flashcards + study
+  // questions panel at the top of the Study Library tile. One hit
+  // for the pack itself: "flashcards" and every guide code ride in
+  // keywords (matched unclipped), so "flashcards", "study
+  // questions", and "<guide code> flashcards" all land on the tile
+  // with the pack at the top. The per-guide hits above still land
+  // a bare guide-code search on the guide's own card in the tile.
+  out.push({
+    section: "PME & Leadership Schools",
+    view: "pme",
+    title: "EPME4000 Flashcards & Study Questions — Corporals Course Study Pack",
+    summary: clip(
+      "Drill the Corporals Course material itself: 411 flashcards — the full course or one deck per student guide, with Know / Still-learning marks kept on your device — and the same 411 items as study questions, one chapter per guide under its learning outcome. Built from the guides' and workbooks' own text; not the MarineNet test questions.",
+    ),
+    anchor: CPL_COURSE_TILE.label,
+    branch: "Marine Corps",
+    keywords:
+      "flashcards flash cards study questions study pack epme4000 drill deck decks quiz yourself know still learning corporals course cpl-ldr-2401a cpl-ldr-2401b cpl-ldr-2401c cpl-ldr-2401d cpl-ldr-2401e cpl-ldr-2401f cpl-comm-2461a cpl-comm-2462a cpl-admn-2442a cpl-admn-2442b cpl-wrfg-2421a cpl-wrfg-2421b cpl-wrfg-2422a cpl-wrfg-2422b cpl-wrfg-2422c cpl-wrfg-2422d cpl-wrfg-2422e cpl-wrfg-2423a cpl-wrfg-2424a",
+  });
+
+  // Per-guide pack hits (coverage audit P2, Dec 5, 2026): the
+  // pack was indexed as the single hit above, so a guide's own
+  // deck or question chapter had no door of its own — "2401B
+  // flashcards" could only land on the whole pack. One flashcards
+  // hit and one study-questions hit per student guide (the Creed
+  // and the workbooks carry no deck of their own — workbook cards
+  // ride in their companion guides' decks), anchored on the same
+  // tile, whose pack panel sits at the top.
+  for (const e of CPL_COURSE_TILE.entries) {
+    if (e.id === "cpl-nco-creed" || e.id.startsWith("cpl-wb-")) continue;
+    const kw = CPL_SEARCH_KEYWORDS[e.id] ?? "";
+    out.push({
+      section: "PME & Leadership Schools",
+      view: "pme",
+      title: `Flashcards — ${e.name}`,
+      summary: clip(
+        `The ${e.name} deck of the EPME4000 study pack: flashcards built from the guide's own text, drilled with Know / Still-learning marks kept on your device.`,
+      ),
+      anchor: CPL_COURSE_TILE.label,
+      branch: "Marine Corps",
+      keywords: `${kw} flashcards flash cards deck drill epme4000 study pack`,
+    });
+    out.push({
+      section: "PME & Leadership Schools",
+      view: "pme",
+      title: `Study Questions — ${e.name}`,
+      summary: clip(
+        `The ${e.name} chapter of the EPME4000 study pack: study questions under the guide's own learning outcome, each answer revealed on tap. Built from the guide's own text.`,
+      ),
+      anchor: CPL_COURSE_TILE.label,
+      branch: "Marine Corps",
+      keywords: `${kw} study questions chapter epme4000 study pack`,
+    });
+  }
+
+  // The Study Library tile itself — the per-entry hits above land
+  // on individual guides, but "study library" / "study book" typed
+  // plain should land on the shelf as a whole: one hit titled for
+  // the tile, anchored to it, carrying the reader vocabulary
+  // (flip, save the PDF, worksheets) in keywords.
+  out.push({
+    section: "PME & Leadership Schools",
+    view: "pme",
+    title: "Corporals Course Study Library",
+    summary: clip(
+      "The Corporals Course's own shelf: the NCO Creed, all nineteen student guides, and the three student workbooks, each one a digital study book — open it to flip through the book's real pages in the reader, which remembers where you left off, or save the original PDF. The EPME4000 flashcards and study questions sit at the top of the tile.",
+    ),
+    anchor: CPL_COURSE_TILE.label,
+    branch: "Marine Corps",
+    keywords:
+      "study library study book study books digital book reader read the guide save the pdf download pdf worksheets student guides workbooks page flip flip pages corporals course study library epme4000",
+  });
+
   // Red-Team Gap Fills — keyword recall hits (the OPSEC / phrase-card
   // precedent): these cards' key terms sit past the 220-char summary
   // clip, so each also carries a keywords hit landing on the SAME
@@ -1958,6 +2706,127 @@ function buildIndex(): SearchHit[] {
     }
   }
 
+  // Library Phase 1 (Dec 5, 2026) — the Library hub's shelves and
+  // every catalog item (libraryData.ts): the six branch reading
+  // lists, the doctrine starter set, the survival collection, the
+  // five Bible versions, the Language Lab languages (four in
+  // Phase 1; German and French joined in the Dec 5 additions
+  // wave, and the second doctrine set with them), and the
+  // Screen Room canon. One hit per item, deep-landing on the item's
+  // detail in its shelf (libraryId), plus one door hit per shelf
+  // (libraryShelf) and one for the hub itself. Titles/subtitles/tags
+  // carry the match; the description rides the summary. These hits
+  // also power the Library hub's own search (runLibrarySearch
+  // filters the same scored index to view "library").
+  const LIB_BRANCH: Record<string, string> = {
+    USMC: "Marine Corps",
+    Army: "Army",
+    Navy: "Navy",
+    "Air Force": "Air Force",
+    "Coast Guard": "Coast Guard",
+    "Space Force": "Space Force",
+  };
+  const shelfName = (id: string): string =>
+    LIBRARY_SHELVES.find((s) => s.id === id)?.name ?? "Library";
+  out.push({
+    section: "Library",
+    view: "library",
+    title: "Library",
+    summary: clip(
+      "The Library hub: seven shelves — MOS & Specialties, Study Resources, the Reading Room (branch reading lists and doctrine in full), Language Lab, the Bible in five public-domain versions, the Screen Room, and Fieldcraft & Survival.",
+    ),
+    keywords:
+      "library shelves books reading room screen room bible language lab survival doctrine study resources hub",
+  });
+  for (const s of LIBRARY_SHELVES) {
+    if (s.id === "mos") continue; // MOS jobs carry their own mosId hits.
+    out.push({
+      section: s.name,
+      view: "library",
+      title: s.name,
+      summary: clip(s.blurb),
+      libraryShelf: s.id,
+      keywords:
+        s.id === "study"
+          ? "study resources corporals course study library epme4000 guides workbooks flashcards"
+          : s.id === "reading"
+            ? "reading room reading lists commandant chief of staff cno csaf books doctrine"
+            : s.id === "bible"
+              ? "bible scripture kjv king james versions testament psalms genesis"
+              : s.id === "language"
+                ? "language lab spanish japanese korean arabic german french learn a language phrases flashcards quiz review lessons"
+                : s.id === "screen"
+                  ? "screen room movies films series documentaries watch canon"
+                  : "fieldcraft survival off-grid foraging manuals fm 21-76 canning",
+    });
+  }
+  for (const item of LIBRARY_ITEMS) {
+    const tagWords = item.tags
+      .map((t) => (t.startsWith("genre:") || t.startsWith("conflict:") ? t.slice(t.indexOf(":") + 1) : t))
+      .join(" ");
+    const branchTag = item.tags.find((t) => LIB_BRANCH[t]);
+    out.push({
+      section: shelfName(item.shelf),
+      view: "library",
+      title: item.title,
+      summary: clip(item.description),
+      libraryId: item.id,
+      branch: branchTag ? LIB_BRANCH[branchTag] : undefined,
+      keywords: [item.subtitle ?? "", item.collection ?? "", tagWords, item.rating ?? ""]
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    });
+  }
+
+  // Library Phase 2 (Dec 5, 2026) — Language Lab lessons: one hit
+  // per language per mode (flashcards / quiz / phrases & review),
+  // each deep-landing on that language's detail (libraryId), where
+  // the lab opens at the member's picked level. Titles carry the
+  // language name so "spanish flashcards", "japanese quiz",
+  // "arabic phrases" land on the right language in BOTH the Home
+  // global index and the Library hub's own search (these hits are
+  // view "library", so runLibrarySearch picks them up too). Card
+  // and question counts are computed from the shipped content.
+  for (const item of LIBRARY_ITEMS) {
+    if (item.shelf !== "language") continue;
+    const content = LANGUAGE_CONTENT[item.id];
+    if (!content) continue;
+    const totalCards = LANG_LEVEL_IDS.reduce((n, lv) => n + content.levels[lv].cards.length, 0);
+    const levelWords = LANG_LEVEL_IDS.map((lv) => LANG_LEVEL_LABEL[lv].toLowerCase()).join(" ");
+    const nativeWord = (item.subtitle ?? "").split("·")[0]!.trim().toLowerCase();
+    out.push({
+      section: "Language Lab",
+      view: "library",
+      title: `${item.title} Flashcards`,
+      summary: clip(
+        `${totalCards} flashcards for ${item.title} in the Language Lab — Beginner, Intermediate, and Advanced decks with tap-to-flip cards, Know it / Still learning marks, and a listen button that speaks each phrase.`,
+      ),
+      libraryId: item.id,
+      keywords: `${item.title.toLowerCase()} ${nativeWord} flashcards flash cards vocabulary words phrases learn language lab ${levelWords}`,
+    });
+    out.push({
+      section: "Language Lab",
+      view: "library",
+      title: `${item.title} Quiz`,
+      summary: clip(
+        `An 8-question multiple-choice quiz per level for ${item.title} in the Language Lab, drawn from the same decks' vocabulary, with instant right/wrong feedback and a score at the end.`,
+      ),
+      libraryId: item.id,
+      keywords: `${item.title.toLowerCase()} ${nativeWord} quiz test questions check knowledge learn language lab ${levelWords}`,
+    });
+    out.push({
+      section: "Language Lab",
+      view: "library",
+      title: `${item.title} Phrases & Review`,
+      summary: clip(
+        `The ${item.title} phrase decks in the Language Lab: greetings, directions, and help-and-coordination sentences, plus a review deck that resurfaces every card you marked Still learning.`,
+      ),
+      libraryId: item.id,
+      keywords: `${item.title.toLowerCase()} ${nativeWord} phrases review still learning speak say hello help directions language lab ${levelWords}`,
+    });
+  }
+
   out.push(...PAYCHARTS_HITS);
 
   return out;
@@ -1983,6 +2852,10 @@ export type SearchGroup = { section: string; hits: SearchHit[] };
 
 const PER_SECTION_CAP = 6;
 const TOTAL_CAP = 48;
+/** Best fuzzy-tier (tier 5) rows a single query keeps — the
+ * display caps above bound the whole result set; this bounds the
+ * near-miss tail within it. */
+const FUZZY_CAP = 12;
 
 /**
  * Ranked search: exact title/code matches first, then title keyword
@@ -2038,14 +2911,392 @@ function withinOneEdit(a: string, b: string): boolean {
   return true;
 }
 
+/* ----------------- Tolerant matching (Dec 5, 2026) -----------------
+ * Christian's ask: "no matter what — a word, an abbreviated version
+ * of a word, a title of anything in Battle Book — it should pop up."
+ * The old scorer matched literal substrings of the raw query, so
+ * partial words, abbreviations typed against spelled-out entries
+ * (and the reverse), code fragments, and out-of-order multi-word
+ * queries all missed entries that exist. The scorer below matches
+ * per word, in tiers, against a prepared form of each hit:
+ *
+ * - Each hit's title / keywords / summary is word-split once (lazily,
+ *   alongside the index's own lazy build — never at boot) and
+ *   AUGMENTED with the abbreviation map: a field that spells out
+ *   "lance corporal" also carries the token "lcpl", and a field that
+ *   carries "lcpl" also carries "lance" + "corporal". The map is the
+ *   app's own vocabulary — the EPME/JEPES/PES family, the guide-code
+ *   stems, and the full rank-abbreviation set the Rank Charts print
+ *   (Pvt…MGySgt, 2ndLt…Col, and the other branches' equivalents).
+ * - A query token matches a field at a quality: exact word 30,
+ *   abbreviation-expansion 24, word-prefix ("promo" → "promotion")
+ *   20, the word as a prefix of the token ("promotions") 18,
+ *   abbreviation prefix 16, substring 10, abbreviation substring 8.
+ *   Prefix/substring need a 3+ character token, so short tokens only
+ *   ever match whole words or abbreviations. Quality is what keeps
+ *   the rank discipline: "sgt" is an exact word on the Sergeant
+ *   sheet (30) but only a substring of SSgt/GySgt/MSgt (10), and
+ *   "cpl" is exact for Corporal (30) against a substring of LCpl
+ *   (10) — exact ranks surface first, the family follows.
+ * - Hyphen-joined forms ("mett-tc", "cpl-wrfg", "2421a") also match
+ *   against each field's whitespace segments with separators
+ *   stripped, and a bare code fragment equal to — or the tail of — a
+ *   code segment ("2421a" in "cplwrfg2421a") takes the top tier.
+ */
+
+/** Abbreviation ⇄ expansion, keyed by the abbreviation as typed
+ * (lowercase, separators stripped by tokenization). Expansions are
+ * the plain words of the spelled-out form. */
+const ABBR_EXPANSIONS: Record<string, string> = {
+  // Courses, programs, and the field vocabulary the book uses.
+  pme: "professional military education",
+  epme: "enlisted professional military education",
+  jepes: "junior enlisted performance evaluation system",
+  pes: "performance evaluation system",
+  nco: "noncommissioned officer",
+  snco: "staff noncommissioned officer",
+  cosc: "combat operational stress control",
+  magtf: "marine air ground task force",
+  mett: "mission enemy terrain troops time civil",
+  bamcis: "begin planning arrange reconnaissance make plan issue orders supervise",
+  salute: "size activity location unit time equipment",
+  tccc: "tactical combat casualty care",
+  mos: "military occupational specialty",
+  pt: "physical training",
+  pft: "physical fitness test",
+  cft: "combat fitness test",
+  acft: "army combat fitness test",
+  aft: "army fitness test",
+  asvab: "armed services vocational aptitude battery",
+  jst: "joint services transcript",
+  ta: "tuition assistance",
+  clep: "college level examination program",
+  rotc: "reserve officers training corps",
+  dd214: "discharge",
+  les: "leave earnings statement",
+  tsp: "thrift savings plan",
+  bah: "basic allowance housing",
+  sgli: "servicemembers group life insurance",
+  scra: "servicemembers civil relief act",
+  mla: "military lending act",
+  pcs: "permanent change station",
+  ets: "expiration term service",
+  irr: "individual ready reserve",
+  srb: "selective reenlistment bonus",
+  mcmap: "marine corps martial arts program",
+  macp: "modern army combatives program",
+  opsec: "operations security",
+  ucmj: "uniform code military justice",
+  njp: "nonjudicial punishment",
+  deers: "defense enrollment eligibility reporting system",
+  cac: "common access card",
+  ides: "integrated disability evaluation system",
+  sbp: "survivor benefit plan",
+  dla: "dislocation allowance",
+  tle: "temporary lodging expense",
+  tla: "temporary lodging allowance",
+  oha: "overseas housing allowance",
+  // Services, as typed.
+  usmc: "marine corps",
+  usaf: "air force",
+  usn: "navy",
+  uscg: "coast guard",
+  ussf: "space force",
+  usa: "army",
+  // Guide-code stems (CPL-LDR / CPL-WRFG / CPL-COMM / CPL-ADMN).
+  ldr: "leadership",
+  wrfg: "warfighting",
+  comm: "communication",
+  admn: "administration",
+  // Rank abbreviations — the set the Rank Charts print, USMC first,
+  // then the other branches' equivalents the sheets use.
+  pvt: "private",
+  pfc: "private first class",
+  lcpl: "lance corporal",
+  cpl: "corporal",
+  sgt: "sergeant",
+  ssgt: "staff sergeant",
+  gysgt: "gunnery sergeant",
+  msgt: "master sergeant",
+  "1stsgt": "first sergeant",
+  sgtmaj: "sergeant major",
+  mgysgt: "master gunnery sergeant",
+  smmc: "sergeant major marine corps",
+  "2ndlt": "second lieutenant",
+  "1stlt": "first lieutenant",
+  capt: "captain",
+  maj: "major",
+  ltcol: "lieutenant colonel",
+  col: "colonel",
+  bgen: "brigadier general",
+  majgen: "major general",
+  ltgen: "lieutenant general",
+  gen: "general",
+  pv1: "private",
+  pv2: "private",
+  spc: "specialist",
+  spc1: "specialist",
+  spc2: "specialist",
+  spc3: "specialist",
+  spc4: "specialist",
+  sfc: "sergeant first class",
+  msg: "master sergeant",
+  "1sg": "first sergeant",
+  sgm: "sergeant major",
+  csm: "command sergeant major",
+  sma: "sergeant major army",
+  "2lt": "second lieutenant",
+  "1lt": "first lieutenant",
+  cpt: "captain",
+  ltc: "lieutenant colonel",
+  bg: "brigadier general",
+  mg: "major general",
+  ltg: "lieutenant general",
+  sn: "seaman",
+  sa: "seaman apprentice",
+  sr: "seaman recruit",
+  po3: "petty officer third class",
+  po2: "petty officer second class",
+  po1: "petty officer first class",
+  cpo: "chief petty officer",
+  scpo: "senior chief petty officer",
+  mcpo: "master chief petty officer",
+  mcpon: "master chief petty officer navy",
+  mcpocg: "master chief petty officer coast guard",
+  ens: "ensign",
+  ltjg: "lieutenant junior grade",
+  lt: "lieutenant",
+  lcdr: "lieutenant commander",
+  cdr: "commander",
+  rdml: "rear admiral lower half",
+  radm: "rear admiral",
+  vadm: "vice admiral",
+  adm: "admiral",
+  ab: "airman basic",
+  amn: "airman",
+  a1c: "airman first class",
+  sra: "senior airman",
+  tsgt: "technical sergeant",
+  smsgt: "senior master sergeant",
+  cmsgt: "chief master sergeant",
+  cmsaf: "chief master sergeant air force",
+  cmssf: "chief master sergeant space force",
+  wo1: "warrant officer",
+  cw2: "chief warrant officer",
+  cw3: "chief warrant officer",
+  cw4: "chief warrant officer",
+  cw5: "chief warrant officer",
+  cwo2: "chief warrant officer",
+  cwo3: "chief warrant officer",
+  cwo4: "chief warrant officer",
+  cwo5: "chief warrant officer",
+};
+
+const EXPANSION_WORDS: Record<string, string[]> = Object.fromEntries(
+  Object.entries(ABBR_EXPANSIONS).map(([k, v]) => [k, v.split(" ")]),
+);
+
+type FieldPrep = {
+  /** The field's own words (split on non-alphanumerics). */
+  words: Set<string>;
+  /** Words added by the abbreviation map, both directions. */
+  aug: Set<string>;
+  /** The abbreviation-map keys this field carries — literally, or
+   * via a fully spelled-out expansion. The fuzzy tier matches
+   * short typos against this known vocabulary. */
+  abbrKeys: Set<string>;
+  /** Whitespace-delimited segments, separators stripped ("mett-tc"
+   * → "metttc", "cpl-wrfg-2421a" stays whole) — the joined forms a
+   * hyphenated or code query is typed in. */
+  segments: Set<string>;
+  /** The segments that carry a digit — the code-like ones. */
+  codeSegs: Set<string>;
+};
+
+function prepField(text: string): FieldPrep {
+  const lower = text.toLowerCase();
+  const words = new Set(lower.split(/[^a-z0-9]+/).filter(Boolean));
+  const aug = new Set<string>();
+  const abbrKeys = new Set<string>();
+  for (const abbr of Object.keys(EXPANSION_WORDS)) {
+    const exp = EXPANSION_WORDS[abbr];
+    if (!exp) continue;
+    if (words.has(abbr)) {
+      abbrKeys.add(abbr);
+      for (const w of exp) if (!words.has(w)) aug.add(w);
+    } else if (exp.every((w) => words.has(w))) {
+      aug.add(abbr);
+      abbrKeys.add(abbr);
+    }
+  }
+  const segments = new Set<string>();
+  const codeSegs = new Set<string>();
+  for (const rawSeg of lower.split(/\s+/)) {
+    const seg = rawSeg.replace(/[^a-z0-9]+/g, "");
+    if (seg.length >= 3) {
+      segments.add(seg);
+      if (/\d/.test(seg)) codeSegs.add(seg);
+    }
+  }
+  return { words, aug, abbrKeys, segments, codeSegs };
+}
+
+type HitPrep = { title: FieldPrep; kw: FieldPrep; sum: FieldPrep };
+
+/** Prepared hits, built once alongside the index's first use and
+ * cached against that exact index array — the lazy discipline is
+ * unchanged: nothing here runs at module load or at boot. */
+let prepCache: { index: SearchHit[]; preps: HitPrep[] } | null = null;
+
+function getPreps(): HitPrep[] {
+  const index = getSearchIndex();
+  if (!prepCache || prepCache.index !== index) {
+    prepCache = {
+      index,
+      preps: index.map((hit) => ({
+        title: prepField(hit.title),
+        kw: prepField(hit.keywords ?? ""),
+        sum: prepField(hit.summary),
+      })),
+    };
+  }
+  return prepCache.preps;
+}
+
+/** How well one query token matches one field, best first: exact
+ * word 30 · abbreviation-expansion word 24 · the token is a prefix
+ * of a word ("promo" → "promotion") 20 · a word is a prefix of the
+ * token ("promotions" → "promotion") 18 · abbreviation prefix 16 ·
+ * substring 10 · abbreviation substring 8 · no match 0. Prefix and
+ * substring matching need a 3+ character token. */
+function tokenQuality(token: string, f: FieldPrep): number {
+  if (f.words.has(token)) return 30;
+  if (f.aug.has(token)) return 24;
+  if (token.length < 3) return 0;
+  let best = 0;
+  for (const w of f.words) {
+    if (w.length > token.length && w.startsWith(token)) return 20;
+    if (w.length >= 4 && token.length > w.length && token.startsWith(w)) best = Math.max(best, 18);
+    else if (w.includes(token)) best = Math.max(best, 10);
+  }
+  if (best > 0) return best;
+  for (const w of f.aug) {
+    if (w.length > token.length && w.startsWith(token)) return 16;
+    if (w.includes(token)) best = Math.max(best, 8);
+  }
+  return best;
+}
+
+const ABBR_KEY_SET = new Set(Object.keys(ABBR_EXPANSIONS));
+
+/** True when every character of `needle` appears in `hay`, in
+ * order but not necessarily adjacent ("bmcs" inside "bamcis").
+ * Equal length is excluded — that is an exact word, matched by
+ * the tiers above, never by the fuzzy tier. */
+function isSubsequence(needle: string, hay: string): boolean {
+  if (needle.length >= hay.length) return false;
+  let i = 0;
+  for (let j = 0; j < hay.length && i < needle.length; j++) {
+    if (hay[j] === needle[i]) i += 1;
+  }
+  return i === needle.length;
+}
+
+/**
+ * Fuzzy points for one unmatched query token against one hit's
+ * prepared title/keywords — 0 when the token is out of reach:
+ *
+ *   6  one edit from a title word or a title abbreviation key
+ *   4  one edit from a keywords word or a keywords abbreviation key
+ *   3  a subsequence of a title word or title abbreviation key
+ *   2  a subsequence of a keywords abbreviation key
+ *
+ * A token needs 4+ characters to fuzz at all. The first wave's
+ * 5+ rule survives for what it was protecting — summary/body
+ * words are never fuzzy candidates, at any length — while the
+ * 4-character reach extends only to the app's KNOWN vocabulary
+ * (title/keywords words and the abbreviation map's keys): a
+ * 4-letter typo of a known abbreviation ("jpes" for JEPES, found
+ * via the key the 2442A title carries through its spelled-out
+ * expansion) is exactly the abbreviated-version case Christian
+ * asked for, while free fuzz on short tokens floods. One guard:
+ * a token that IS an abbreviation key ("lcpl") never fuzz-matches
+ * a different key ("cpl"), in either candidate set — the typed
+ * abbreviation means itself, so the Corporal sheet stays out of
+ * an "lcpl" search even though its keywords carry "cpl".
+ */
+function fuzzyTokenPoints(t: string, p: HitPrep): number {
+  if (t.length < 4) return 0;
+  const tokenIsKey = ABBR_KEY_SET.has(t);
+  const nearEdit = (cands: Set<string>, minLen: number): boolean => {
+    for (const w of cands) {
+      if (w.length < minLen) continue;
+      if (tokenIsKey && ABBR_KEY_SET.has(w)) continue;
+      if (Math.abs(w.length - t.length) <= 1 && withinOneEdit(t, w)) return true;
+    }
+    return false;
+  };
+  const nearSubseq = (cands: Set<string>): boolean => {
+    for (const w of cands) {
+      if (tokenIsKey && ABBR_KEY_SET.has(w)) continue;
+      if (isSubsequence(t, w)) return true;
+    }
+    return false;
+  };
+  // A typo of a TITLE word or key earns more than one of a
+  // keywords word or key, so "promtion" surfaces The Promotion
+  // System ahead of the rank sheets that merely carry "promotion"
+  // in their keywords.
+  if (nearEdit(p.title.words, 4) || nearEdit(p.title.abbrKeys, 3)) return 6;
+  if (nearEdit(p.kw.words, 4) || nearEdit(p.kw.abbrKeys, 3)) return 4;
+  if (nearSubseq(p.title.words) || nearSubseq(p.title.abbrKeys)) return 3;
+  if (nearSubseq(p.kw.abbrKeys)) return 2;
+  return 0;
+}
+
+/** The identity of the card a hit opens — two index hits for the
+ * same card (a PackSection hit and its keywords-recall twin) are
+ * one result, never two rows. */
+function targetKey(hit: SearchHit): string {
+  return [
+    hit.view,
+    hit.title,
+    hit.anchor ?? "",
+    hit.mosId ?? "",
+    hit.partnerId ?? "",
+    hit.knotId ?? "",
+    hit.signalId ?? "",
+    hit.fitId ?? "",
+    hit.fitTile ?? "",
+    hit.nutId ?? "",
+    hit.rankKey ?? "",
+    hit.trainerId ?? "",
+    hit.closureId ?? "",
+    hit.toolId ?? "",
+    hit.libraryId ?? "",
+    hit.code ?? "",
+  ].join("|");
+}
+
 /**
  * Score every hit for a query. Tiers: 0 exact title/code (code
  * comparison is space/dash-normalized, so "03 11" and "0311" both
- * resolve — §B.6.2), 1 title or keywords, 2 summary, 3 fuzzy
- * (one-edit misspellings of a title word or job code — the lowest
- * tier, never outranking an exact or keyword hit). Global search
+ * resolve — §B.6.2; a bare code fragment equal to a title/keywords
+ * code segment or its tail — "2421a" — also lands here), 1 every
+ * token matches the title (any quality above) or the query's joined
+ * form is a title/keywords segment, 2 every token matches title or
+ * keywords, 3 every token matches title, keywords, or summary,
+ * 4 most tokens match somewhere (at least one in title/keywords),
+ * 5 fuzzy (misspellings of the known vocabulary — one edit from a
+ * title/keywords word or an abbreviation-map key, tokens of 4+
+ * characters, or a subsequence of the same vocabulary at the
+ * lowest rung — or one edit from a job code; the lowest tier,
+ * never outranking an exact or partial hit, and capped at
+ * FUZZY_CAP rows). Within a tier: branch-first
+ * (§B.6.3), then match quality, then index order. Global search
  * ALWAYS searches everything (H-2): no scope or filter is applied
- * here; `branch` only orders within a tier (branch-first, §B.6.3).
+ * here; `branch` only orders within a tier. Duplicate index hits
+ * for the same target collapse to the best-ranked one.
  */
 function scoreHits(
   rawQuery: string,
@@ -2053,29 +3304,136 @@ function scoreHits(
 ): { hit: SearchHit; tier: number; idx: number }[] {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return [];
-  const tokens = q.split(/\s+/).filter(Boolean);
+  const tokens = [...new Set(q.split(/[^a-z0-9]+/).filter(Boolean))];
+  if (!tokens.length) return [];
   const qCode = normalizeCodeText(q);
+  const phraseNorm = qCode.toLowerCase();
+  const singlePhrase = !/\s/.test(rawQuery.trim());
   const myBranch = opts?.branch ? normalizeBranch(opts.branch) : null;
   const partnerBranch = opts?.partnerBranch ? normalizeBranch(opts.partnerBranch) : null;
 
-  const scored: { hit: SearchHit; tier: number; idx: number }[] = [];
-  getSearchIndex().forEach((hit, idx) => {
+  const index = getSearchIndex();
+  const preps = getPreps();
+  const scored: { hit: SearchHit; tier: number; quality: number; idx: number }[] = [];
+  index.forEach((hit, idx) => {
+    const p = preps[idx];
+    if (!p) return;
     const title = hit.title.toLowerCase();
     const summary = hit.summary.toLowerCase();
     const keywords = hit.keywords ?? "";
     let tier = -1;
-    if ((hit.code && (hit.code.toLowerCase() === q || normalizeCodeText(hit.code) === qCode)) || title === q) tier = 0;
-    else if (title.includes(q) || tokens.every((t) => title.includes(t))) tier = 1;
-    else if (keywords && (keywords.includes(q) || tokens.every((t) => keywords.includes(t)))) tier = 1;
-    else if (summary.includes(q) || tokens.every((t) => `${title} ${summary}`.includes(t))) tier = 2;
-    else if (tokens.length === 1 && q.length >= 4) {
-      // Fuzzy tier: a one-edit misspelling of a title word, or of the
-      // hit's job code with separators ignored.
-      const words = title.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
-      if (words.some((w) => withinOneEdit(q, w))) tier = 3;
-      else if (hit.code && withinOneEdit(qCode.toLowerCase(), normalizeCodeText(hit.code).toLowerCase())) tier = 3;
+    let quality = 0;
+
+    if ((hit.code && (hit.code.toLowerCase() === q || normalizeCodeText(hit.code) === qCode)) || title === q) {
+      tier = 0;
+    } else if (singlePhrase && phraseNorm.length >= 4) {
+      // Code-fragment equality: "2421a" is the tail of the guide's
+      // code segment "cplwrfg2421a"; "1371"-style bare codes and
+      // full codes ("cplwrfg2421a") equal their segment outright.
+      for (const seg of [...p.title.codeSegs, ...p.kw.codeSegs]) {
+        if (seg === phraseNorm || seg.endsWith(phraseNorm)) {
+          tier = 0;
+          break;
+        }
+      }
     }
-    if (tier >= 0) scored.push({ hit, tier, idx });
+
+    if (tier < 0) {
+      let allTitle = true;
+      let allTitleKw = true;
+      let allAny = true;
+      let matched = 0;
+      let matchedStrong = 0;
+      let qSum = 0;
+      const unmatched: string[] = [];
+      for (const t of tokens) {
+        const qt = tokenQuality(t, p.title);
+        const qk = tokenQuality(t, p.kw);
+        const qs = tokenQuality(t, p.sum);
+        const best = Math.max(qt, qk * 0.7, qs * 0.4);
+        if (qt <= 0) allTitle = false;
+        if (qt <= 0 && qk <= 0) allTitleKw = false;
+        if (best <= 0) {
+          allAny = false;
+          unmatched.push(t);
+        } else {
+          matched += 1;
+          if (qt > 0 || qk > 0) matchedStrong += 1;
+        }
+        // Quality SUMS across fields (title full, keywords 0.7,
+        // summary 0.4): a hit carrying the token in more of its own
+        // text outranks one that reaches it only through the
+        // abbreviation map — this is what puts the Corporal sheet
+        // (raw "cpl" in its keywords and summary) ahead of the LCpl
+        // sheet (augmentation only) on "cpl", while both stay
+        // behind nothing else in their tier.
+        qSum += qt + qk * 0.7 + qs * 0.4;
+      }
+
+      // Joined-form match for a single hyphenated/code query:
+      // "mett-tc" tokenizes apart, but its joined form is a segment
+      // of the hit that carries it.
+      let segmentHit = false;
+      if (singlePhrase && phraseNorm.length >= 4) {
+        if (p.title.segments.has(phraseNorm) || p.kw.segments.has(phraseNorm)) segmentHit = true;
+        else {
+          for (const seg of [...p.title.segments, ...p.kw.segments]) {
+            if (seg.length > phraseNorm.length && seg.includes(phraseNorm)) {
+              segmentHit = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (allTitle) tier = 1;
+      else if (allTitleKw) tier = 2;
+      else if (allAny) tier = 3;
+      else if (tokens.length >= 2 && matched >= Math.ceil(tokens.length / 2) && matchedStrong >= 1) tier = 4;
+      else {
+        // Fuzzy tier: every token either matched somewhere or sits
+        // within fuzzy reach of the hit's title/keywords vocabulary
+        // (fuzzyTokenPoints — one edit, or as a last rung a
+        // subsequence, against title/keywords words and the
+        // abbreviation map's keys), with at least one token needing
+        // the fuzz. Tokens under 4 characters never fuzz — prefix
+        // and substring matching already cover their near misses,
+        // and short-token fuzz floods.
+        let fuzzyOk = true;
+        let usedFuzzy = false;
+        let fuzzyQuality = 0;
+        for (const t of unmatched) {
+          const pts = fuzzyTokenPoints(t, p);
+          if (pts <= 0) {
+            fuzzyOk = false;
+            break;
+          }
+          fuzzyQuality += pts;
+          usedFuzzy = true;
+        }
+        if (fuzzyOk && usedFuzzy) {
+          tier = 5;
+          qSum += fuzzyQuality;
+        }
+        else if (
+          tokens.length === 1 &&
+          qCode.length >= 4 &&
+          hit.code &&
+          withinOneEdit(qCode.toLowerCase(), normalizeCodeText(hit.code).toLowerCase())
+        ) {
+          tier = 5;
+        }
+      }
+
+      if (tier >= 0) {
+        quality =
+          qSum +
+          (title.includes(q) ? 40 : keywords.includes(q) ? 20 : summary.includes(q) ? 10 : 0) +
+          (segmentHit ? 30 : 0);
+        if (segmentHit && tier > 1) tier = 1;
+      }
+    }
+    if (tier >= 0) scored.push({ hit, tier, quality, idx });
   });
   scored.sort((a, b) => {
     if (a.tier !== b.tier) return a.tier - b.tier;
@@ -2094,9 +3452,27 @@ function scoreHits(
       const bRank = rankOf(b.hit.branch);
       if (aRank !== bRank) return aRank - bRank;
     }
+    if (a.quality !== b.quality) return b.quality - a.quality;
     return a.idx - b.idx;
   });
-  return scored;
+  // One row per target: the same card indexed twice (a PackSection
+  // hit and its keywords-recall twin) keeps only its best-ranked
+  // instance. Fuzzy-tier rows are additionally capped: they sort
+  // last by construction, and a query with real tier 0–4 hits
+  // keeps at most FUZZY_CAP of them, so a near-miss never floods
+  // a result set that already has answers.
+  const seen = new Set<string>();
+  let fuzzyKept = 0;
+  return scored.filter((s) => {
+    const key = targetKey(s.hit);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (s.tier >= 5) {
+      fuzzyKept += 1;
+      if (fuzzyKept > FUZZY_CAP) return false;
+    }
+    return true;
+  });
 }
 
 export function runGlobalSearch(rawQuery: string, opts?: { branch?: string; partnerBranch?: string }): SearchGroup[] {
@@ -2118,6 +3494,27 @@ export function runGlobalSearch(rawQuery: string, opts?: { branch?: string; part
     total += 1;
   }
   return groups;
+}
+
+/**
+ * Library-scoped search (Library Phase 1, Addendum 3): the SAME
+ * scoring engine as global search — partial words, abbreviations
+ * both ways, code fragments, any-order tokens, typo tolerance —
+ * over the Library's slice of the index only (view "library":
+ * shelf doors + every catalog item). Returns hits in ranked order;
+ * the hub renders them as rich cards and applies any active genre
+ * filter on top. Global (Home) search is unchanged and still covers
+ * the Library as part of everything.
+ */
+export function runLibrarySearch(rawQuery: string, opts?: { branch?: string }): SearchHit[] {
+  const scored = scoreHits(rawQuery, opts);
+  const out: SearchHit[] = [];
+  for (const s of scored) {
+    if (s.hit.view !== "library") continue;
+    out.push(s.hit);
+    if (out.length >= 48) break;
+  }
+  return out;
 }
 
 /**

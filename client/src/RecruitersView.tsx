@@ -20,9 +20,9 @@ import { HubBackButton, HubSearch, HubTileGrid } from "./HubTiles";
 import { FlagBox, SectionHead } from "./NewSections";
 import { anchorSlug } from "./paths";
 import {
-  RECRUITER_TILES,
-  RECRUITERS_DOOR_NOTE,
-  type RecruiterEntry,
+RECRUITER_TILES,
+RECRUITERS_DOOR_NOTE,
+type RecruiterEntry,
 } from "./recruiters";
 
 function entrySearchText(e: RecruiterEntry): string {

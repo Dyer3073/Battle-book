@@ -725,14 +725,72 @@ export const CPL_GUIDE_ENTRIES: PackEntry[] = [
   }
 ];
 
+/** The course's three student workbooks, added Dec 5, 2026 when
+ * Christian supplied their PDFs. Each is the worksheet companion to
+ * one of the guides above — it carries no study notes of its own to
+ * speak of; its entry exists so the workbook itself sits in the
+ * tile, searchable, with the same digital-study-book reader and
+ * original-PDF save as every guide (guideFiles.ts). */
+export const CPL_WORKBOOK_ENTRIES: PackEntry[] = [
+  {
+    id: "cpl-wb-2401c",
+    name: "Workbook 1 — CPL-LDR-2401C Career Progression, Student Workbook",
+    summary:
+      "Workbook 1, student workbook, CPL-LDR-2401C workbook, career progression workbook, Mission and Goals Form, Honor Courage Commitment assessment, HCC assessment, mentoring worksheet, NAVMC 1500.58. The student workbook for the Career Progression lesson: the fill-in worksheets a corporal works during CPL-LDR-2401C — the mentoring Mission and Goals Form and the Honor, Courage, Commitment (HCC) Assessment. It companions the Career Progression study entry above; this entry is the workbook itself, page for page.",
+    who: "Corporals Course students working the Career Progression lesson (CPL-LDR-2401C) — the workbook is completed as part of that lesson's mentoring and counseling work.",
+    body: [
+      "The cover reads: Career Progression, Student Workbook — United States Marine Corps, Enlisted Professional Military Education, Corporals Course, CPL LDR 2401C, 31 May 2012. It is the worksheet half of the Career Progression lesson, the companion to the CPL-LDR-2401C student guide in this tile.",
+      "Annex A is the Mission and Goals Form (reprinted from NAVMC DIR 1500.58, pg. 66): paragraph 1, Situation (mentor's and mentee's names, RUC/UIC, unit address); paragraph 2, Mission (the unit mission and the mentee's critical role in support of it); paragraph 3, Execution — goals stated as 3–4 specific, measurable, attainable, realistic, time-bound goals across professional, personal, and combat skills/readiness, with the tasks (action steps and deadlines) that accomplish them. Annex B is the Honor, Courage, Commitment (HCC) Assessment, the lesson's self-assessment worksheet against the three Core Values.",
+      "Read it here in the study book reader or save the original PDF from this entry — the reader remembers where you left off.",
+    ],
+    bullets: [],
+    flags: [],
+    links: [],
+    source: "USMC Enlisted PME Corporals Course student workbook for CPL-LDR-2401C (31 May 2012)",
+  },
+  {
+    id: "cpl-wb-2421a",
+    name: "Workbook 2 — CPL-WRFG-2421A Introduction to Warfighting, Student Workbook",
+    summary:
+      "Workbook 2, student workbook, CPL-WRFG-2421A workbook, introduction to warfighting workbook, Nature of War worksheet, MCDP 1 worksheet, friction worksheet, guided discussion questions, Von Schell. The student workbook for the Introduction to Warfighting lesson: its Annex A is “The Nature of War” Worksheet — the pre-class guided-discussion questions on MCDP 1, Warfighting, chapter 1. It companions the Introduction to Warfighting study entry above; this entry is the workbook itself, page for page.",
+    who: "Corporals Course students preparing the Introduction to Warfighting lesson (CPL-WRFG-2421A) — the worksheet is completed before class, from the assigned reading, and discussed in class.",
+    body: [
+      "The cover reads: Introduction to Warfighting, Student Workbook — United States Marine Corps, Enlisted Professional Military Education, Corporals Course, CPL-WRFG-2421A, 31 May 2012. It is the worksheet half of the Warfighting lesson, the companion to the CPL-WRFG-2421A student guide in this tile.",
+      "Its Annex A is “The Nature of War” Worksheet. The workbook's own framing: “War is about killing… Boiled down to its bare essentials, the nature of war, supported by thousands of years of history, is one of death and destruction,” and “as corporals, leaders of Marines, you must learn to thrive in this dynamic battlefield.” Before class the student reads both excerpts in the student guide (MCDP 1, Warfighting, chapter 1, and Von Schell) and answers the worksheet's questions to the best of his ability — the definition of war, why MCDP 1 defines it, friction and whether it can be eliminated, uncertainty, fluidity, disorder, complexity, the human dimension, violence and danger, the interaction of the physical, moral, and mental forces, the evolution of war, and whether war is art or science — then takes additional notes as each question is discussed in class.",
+      "Read it here in the study book reader or save the original PDF from this entry — the reader remembers where you left off.",
+    ],
+    bullets: [],
+    flags: [],
+    links: [],
+    source: "USMC Enlisted PME Corporals Course student workbook for CPL-WRFG-2421A (31 May 2012)",
+  },
+  {
+    id: "cpl-wb-2442b",
+    name: "Workbook 3 — CPL-ADMN-2442B The Promotion System, Student Workbook (Evaluation Book)",
+    summary:
+      "Workbook 3, student workbook, CPL-ADMN-2442B workbook, promotion system workbook, evaluation book, PES score worksheet, composite score worksheet, PES calculation homework, Patterson scenario. The student workbook — styled the Evaluation Book — for The Promotion System lesson: the graded homework of PES-score scenarios and a composite score worksheet that a corporal completes on his own after the lesson. It companions The Promotion System study entry above; this entry is the workbook itself, page for page.",
+    who: "Corporals Course students in The Promotion System lesson (CPL-ADMN-2442B) — the evaluation book is the lesson's homework assignment, completed individually and turned in on the instructor's due date.",
+    body: [
+      "The cover reads: The Promotion System, Student Workbook — United States Marine Corps, College of Enlisted Military Education, Corporals Course, CPL-ADMN-2442B, 1 July 2021; inside, the book is styled the Evaluation Book. It is the assignment half of the Promotion System lesson, the companion to the CPL-ADMN-2442B student guide in this tile.",
+      "The book's own instructions: immediately following the lecture and in-class practical application, the instructor distributes the evaluation book and sets the due date. Students read each scenario, answer the associated questions, and complete a composite score worksheet — on their own: “Collaboration is not permitted.” Students may use their student guides, associated annexes, and their own notes. The instructor reviews the turned-in assignment, annotates corrections, and returns it within three training days with remediation as necessary. Scenario #1 asks for Lance Corporal Patterson's PES score for June 2021.",
+      "Read it here in the study book reader or save the original PDF from this entry — the reader remembers where you left off.",
+    ],
+    bullets: [],
+    flags: [],
+    links: [],
+    source: "USMC College of Enlisted Military Education Corporals Course student workbook (Evaluation Book) for CPL-ADMN-2442B (1 July 2021)",
+  },
+];
+
 export const CPL_COURSE_TILE: PackTile = {
   key: "cplcourse",
   label: "Marine Corps — Corporals Course Study Library",
   tileSub:
-    "The course's own student guides, one study entry each · leadership, traditions, career, stress control, combat conditioning, operational culture, communication, social media, the promotion system and JEPES, warfighting, organization, joint operations · plus the NCO Creed",
+    "The course's own student guides, one study entry each · leadership, traditions, career, stress control, combat conditioning, operational culture, communication, social media, the promotion system and JEPES, warfighting, organization, joint operations · plus the NCO Creed · plus the course's three student workbooks · every guide and workbook opens in the study book reader · plus the EPME4000 study pack: 411 flashcards and 411 study questions built from the same guides",
+  studyPack: true,
   intro:
-    "The Corporals Course (EPME4000's resident half) teaches from a shelf of official student guides, one per lesson. This tile turns all nineteen of them into study entries — each keyed by its printed guide code, carrying the lesson's learning outcome, its section structure, and faithful study notes in the guide's own language, so a corporal can review the material the way the course teaches it. The set is complete: leadership, traditions, career progression, stress control, combat conditioning, operational culture, professional communication, social media, JEPES and the promotion system, and the warfighting, organization, and joint operations lessons are all here, built from the guides themselves. The NCO Creed leads the tile — the course carries it, and every corporal is expected to know it.",
-  entries: [NCO_CREED_ENTRY, ...CPL_GUIDE_ENTRIES],
+    "The Corporals Course (EPME4000's resident half) teaches from a shelf of official student guides, one per lesson. This tile turns all nineteen of them into study entries — each keyed by its printed guide code, carrying the lesson's learning outcome, its section structure, and faithful study notes in the guide's own language, so a corporal can review the material the way the course teaches it. The set is complete: leadership, traditions, career progression, stress control, combat conditioning, operational culture, professional communication, social media, JEPES and the promotion system, and the warfighting, organization, and joint operations lessons are all here, built from the guides themselves. The NCO Creed leads the tile — the course carries it, and every corporal is expected to know it. After the guides sit the course's three student workbooks — Career Progression, Introduction to Warfighting, and The Promotion System's evaluation book. Every guide and workbook in this tile is also a digital study book: tap Read on any entry to flip through the book's own pages in the reader — it remembers where you left off — or tap Save the PDF to keep the original file. At the top of the tile sits the EPME4000 study pack: 411 flashcards (the full course, or one deck per guide) with Know / Still-learning marks that stay on your device, and the same 411 items as study questions, one chapter per guide under its learning outcome — all of it built from these guides' own text, so the material itself can be drilled.",
+  entries: [NCO_CREED_ENTRY, ...CPL_GUIDE_ENTRIES, ...CPL_WORKBOOK_ENTRIES],
 };
 
 /** Match-only search keywords per entry (the search index's
@@ -772,11 +830,17 @@ export const CPL_SEARCH_KEYWORDS: Record<string, string> = {
   "cpl-2422c":
     "cpl-wrfg-2422c 2422c operations i rifle squad offensive operations patrols salute report hand and arm signals fire commands patrol reports",
   "cpl-2422d":
-    "cpl-wrfg-2422d 2422d operations ii combat orders bamcis mett-t five paragraph order operation order warning order troop leading steps estimate of the situation",
+    "cpl-wrfg-2422d 2422d operations ii combat orders bamcis mett-t mett-tc metttc five paragraph order operation order warning order troop leading steps estimate of the situation",
   "cpl-2422e":
     "cpl-wrfg-2422e 2422e operations iii defense cover camouflage concealment range card fire plan sketch safe fire team in the defense squad in the defense",
   "cpl-2423a":
     "cpl-wrfg-2423a 2423a marine corps organization magtf marine air-ground task force mef meb meu spmagtf command element ground combat element aviation combat element logistics combat element",
   "cpl-2424a":
     "cpl-wrfg-2424a 2424a joint operations goldwater-nichols joint chiefs of staff combatant commands cocom homeland defense civil support",
+  "cpl-wb-2401c":
+    "workbook 1 student workbook cpl-ldr-2401c career progression workbook mission and goals form hcc assessment honor courage commitment assessment mentoring worksheet navmc 1500.58 read the workbook save the pdf study book reader",
+  "cpl-wb-2421a":
+    "workbook 2 student workbook cpl-wrfg-2421a introduction to warfighting workbook nature of war worksheet mcdp 1 worksheet friction guided discussion von schell read the workbook save the pdf study book reader",
+  "cpl-wb-2442b":
+    "workbook 3 student workbook cpl-admn-2442b promotion system workbook evaluation book pes score worksheet composite score worksheet pes calculation homework patterson read the workbook save the pdf study book reader",
 };

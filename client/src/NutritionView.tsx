@@ -12,17 +12,21 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+
+const FIELDS = actionFields<typeof Actions>();
 import { CardTools } from "./binder";
 import { HubBackButton, HubSearch } from "./HubTiles";
 import { FOODS, FOOD_DB_CITATION, FOOD_DB_RELEASE, foodById, searchFoods, type Food } from "./foods";
 import {
-  ACTIVITIES, ALLERGEN_KEYS, ALLERGY_LIMIT, DB_LIMITS, ENTRIES, F1_NOTE, F6_OUTCOME,
-  LB_PER_KG, NUT_DISCLAIMER, computeTarget, entryById, macroTargets, recalibrationAdvice,
-  trendLbPerWeek, type ActivityKey, type AllergenKey, type Goal, type NutEntry, type Sex,
+ACTIVITIES, ALLERGEN_KEYS, ALLERGY_LIMIT, DB_LIMITS, ENTRIES, F1_NOTE, F6_OUTCOME,
+LB_PER_KG, NUT_DISCLAIMER, computeTarget, entryById, macroTargets, recalibrationAdvice,
+trendLbPerWeek, type ActivityKey, type AllergenKey, type Goal, type NutEntry, type Sex,
 } from "./nutrition";
 import {
-  applySwap, generateDay, generateWeek, groceryRollup, swapCandidates,
-  type DayPlan, type PlanOptions,
+applySwap, generateDay, generateWeek, groceryRollup, swapCandidates,
+type DayPlan, type PlanOptions,
 } from "./mealplan";
 
 const inputCls = "w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-base text-[var(--text)]";
@@ -252,6 +256,9 @@ function TrackerView({ settings, onSaveSettings }: { settings: NutSettings | nul
   const [manual, setManual] = useState({ name: "", kcal: "", protein: "", carbs: "", fat: "" });
   const [weightLb, setWeightLb] = useState("");
   const [custom, setCustom] = useState({ name: "", serving: "1 serving", kcal: "", protein: "", carbs: "", fat: "", fiber: "" });
+  const [manualError, setManualError] = useState("");
+  const [customError, setCustomError] = useState("");
+  const [weightError, setWeightError] = useState("");
 
   const logQ = useQuery({ queryKey: ["nutLog", date], queryFn: () => api.listNutritionLog({ date }) });
   const customQ = useQuery({ queryKey: ["nutCustom"], queryFn: () => api.listNutritionCustomFoods({}) });
@@ -406,7 +413,7 @@ function TrackerView({ settings, onSaveSettings }: { settings: NutSettings | nul
           </div>
           <div>
             <label htmlFor="nut-serv" className={labelCls}>Servings</label>
-            <input id="nut-serv" aria-label="Servings" type="number" step="0.25" min="0.05" value={servings} onChange={(e) => setServings(e.target.value)} className={inputCls} />
+            <input id="nut-serv" aria-label="Servings" {...FIELDS.addNutritionLogEntry.servings} step="0.25" value={servings} onChange={(e) => setServings(e.target.value)} className={inputCls} />
           </div>
         </div>
         <div className="mt-2 flex flex-col gap-2">
@@ -430,18 +437,27 @@ function TrackerView({ settings, onSaveSettings }: { settings: NutSettings | nul
           className="mt-4 space-y-2"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            if (!manual.name.trim()) return;
+            if (!manual.name.trim()) {
+              setManualError("Name the food first — what the label calls it is fine.");
+              return;
+            }
+            setManualError("");
             addEntry.mutate({ date, meal, name: `${manual.name.trim()} — manual entry`, foodId: "", servings: 1, kcal: Number(manual.kcal) || 0, protein: Number(manual.protein) || 0, carbs: Number(manual.carbs) || 0, fat: Number(manual.fat) || 0, fiber: 0 });
             setManual({ name: "", kcal: "", protein: "", carbs: "", fat: "" });
           }}
         >
           <p className="text-sm font-bold text-[var(--text)]">Manual entry (label values)</p>
-          <input aria-label="Manual food name" value={manual.name} onChange={(e) => setManual({ ...manual, name: e.target.value })} className={inputCls} placeholder="Food name" />
+          <input aria-label="Manual food name" {...FIELDS.addNutritionLogEntry.name} value={manual.name} onChange={(e) => { setManual({ ...manual, name: e.target.value }); setManualError(""); }} className={inputCls} placeholder="Food name" />
+          {manualError ? (
+            <p className="text-sm font-semibold text-[var(--red)]" role="alert">
+              {manualError}
+            </p>
+          ) : null}
           <div className="grid grid-cols-4 gap-2">
-            <input aria-label="Manual calories" type="number" value={manual.kcal} onChange={(e) => setManual({ ...manual, kcal: e.target.value })} className={inputCls} placeholder="kcal" />
-            <input aria-label="Manual protein grams" type="number" value={manual.protein} onChange={(e) => setManual({ ...manual, protein: e.target.value })} className={inputCls} placeholder="P g" />
-            <input aria-label="Manual carb grams" type="number" value={manual.carbs} onChange={(e) => setManual({ ...manual, carbs: e.target.value })} className={inputCls} placeholder="C g" />
-            <input aria-label="Manual fat grams" type="number" value={manual.fat} onChange={(e) => setManual({ ...manual, fat: e.target.value })} className={inputCls} placeholder="F g" />
+            <input aria-label="Manual calories" {...FIELDS.addNutritionLogEntry.kcal} value={manual.kcal} onChange={(e) => setManual({ ...manual, kcal: e.target.value })} className={inputCls} placeholder="kcal" />
+            <input aria-label="Manual protein grams" {...FIELDS.addNutritionLogEntry.protein} value={manual.protein} onChange={(e) => setManual({ ...manual, protein: e.target.value })} className={inputCls} placeholder="P g" />
+            <input aria-label="Manual carb grams" {...FIELDS.addNutritionLogEntry.carbs} value={manual.carbs} onChange={(e) => setManual({ ...manual, carbs: e.target.value })} className={inputCls} placeholder="C g" />
+            <input aria-label="Manual fat grams" {...FIELDS.addNutritionLogEntry.fat} value={manual.fat} onChange={(e) => setManual({ ...manual, fat: e.target.value })} className={inputCls} placeholder="F g" />
           </div>
           <button type="submit" aria-label="Add manual entry" disabled={addEntry.isPending} className={btnGhost}>Add manual entry</button>
         </form>
@@ -450,18 +466,27 @@ function TrackerView({ settings, onSaveSettings }: { settings: NutSettings | nul
           className="mt-4 space-y-2"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            if (!custom.name.trim()) return;
+            if (!custom.name.trim()) {
+              setCustomError("Name the food first — what the label calls it is fine.");
+              return;
+            }
+            setCustomError("");
             addCustom.mutate({ name: custom.name.trim(), serving: custom.serving.trim() || "1 serving", kcal: Number(custom.kcal) || 0, protein: Number(custom.protein) || 0, carbs: Number(custom.carbs) || 0, fat: Number(custom.fat) || 0, fiber: Number(custom.fiber) || 0 });
           }}
         >
           <p className="text-sm font-bold text-[var(--text)]">Save a custom food (stored per profile, badged “your entry — not from USDA,” never added to the shared database)</p>
           <div className="grid grid-cols-2 gap-2">
-            <input aria-label="Custom food name" value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} className={inputCls} placeholder="Name" />
-            <input aria-label="Custom food serving" value={custom.serving} onChange={(e) => setCustom({ ...custom, serving: e.target.value })} className={inputCls} placeholder="Serving" />
-            <input aria-label="Custom food calories" type="number" value={custom.kcal} onChange={(e) => setCustom({ ...custom, kcal: e.target.value })} className={inputCls} placeholder="kcal" />
-            <input aria-label="Custom food protein" type="number" value={custom.protein} onChange={(e) => setCustom({ ...custom, protein: e.target.value })} className={inputCls} placeholder="Protein g" />
-            <input aria-label="Custom food carbs" type="number" value={custom.carbs} onChange={(e) => setCustom({ ...custom, carbs: e.target.value })} className={inputCls} placeholder="Carbs g" />
-            <input aria-label="Custom food fat" type="number" value={custom.fat} onChange={(e) => setCustom({ ...custom, fat: e.target.value })} className={inputCls} placeholder="Fat g" />
+            <input aria-label="Custom food name" {...FIELDS.addNutritionCustomFood.name} value={custom.name} onChange={(e) => { setCustom({ ...custom, name: e.target.value }); setCustomError(""); }} className={inputCls} placeholder="Name" />
+            {customError ? (
+              <p className="text-sm font-semibold text-[var(--red)]" role="alert">
+                {customError}
+              </p>
+            ) : null}
+            <input aria-label="Custom food serving" {...FIELDS.addNutritionCustomFood.serving} value={custom.serving} onChange={(e) => setCustom({ ...custom, serving: e.target.value })} className={inputCls} placeholder="Serving" />
+            <input aria-label="Custom food calories" {...FIELDS.addNutritionCustomFood.kcal} value={custom.kcal} onChange={(e) => setCustom({ ...custom, kcal: e.target.value })} className={inputCls} placeholder="kcal" />
+            <input aria-label="Custom food protein" {...FIELDS.addNutritionCustomFood.protein} value={custom.protein} onChange={(e) => setCustom({ ...custom, protein: e.target.value })} className={inputCls} placeholder="Protein g" />
+            <input aria-label="Custom food carbs" {...FIELDS.addNutritionCustomFood.carbs} value={custom.carbs} onChange={(e) => setCustom({ ...custom, carbs: e.target.value })} className={inputCls} placeholder="Carbs g" />
+            <input aria-label="Custom food fat" {...FIELDS.addNutritionCustomFood.fat} value={custom.fat} onChange={(e) => setCustom({ ...custom, fat: e.target.value })} className={inputCls} placeholder="Fat g" />
           </div>
           <button type="submit" aria-label="Save custom food" disabled={addCustom.isPending} className={btnGhost}>Save custom food</button>
           <ul className="space-y-1">
@@ -493,13 +518,22 @@ function TrackerView({ settings, onSaveSettings }: { settings: NutSettings | nul
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             const lb = Number(weightLb);
-            if (!lb) return;
+            if (!lb) {
+              setWeightError("Enter your weight first — in pounds.");
+              return;
+            }
+            setWeightError("");
             addWeight.mutate({ date, weightKg: Math.round((lb / LB_PER_KG) * 10) / 10 });
           }}
         >
-          <input aria-label="Weight in pounds" type="number" step="0.1" value={weightLb} onChange={(e) => setWeightLb(e.target.value)} className={inputCls} placeholder="Weight (lb)" />
+          <input aria-label="Weight in pounds" type="number" step="0.1" value={weightLb} onChange={(e) => { setWeightLb(e.target.value); setWeightError(""); }} className={inputCls} placeholder="Weight (lb)" />
           <button type="submit" aria-label="Log weight" disabled={addWeight.isPending} className={btnPrimary}>Log</button>
         </form>
+        {weightError ? (
+          <p className="mt-1 text-sm font-semibold text-[var(--red)]" role="alert">
+            {weightError}
+          </p>
+        ) : null}
         <ul className="mt-2 space-y-1">
           {weights.slice(-8).map((w) => (
             <li key={w.date} className="text-sm text-[var(--text)]">{w.date}: {Math.round(w.weightKg * LB_PER_KG * 10) / 10} lb</li>
@@ -558,7 +592,7 @@ function SettingsForm({ initial, onSave }: { initial: NutSettings | null; onSave
         </div>
         <div>
           <label htmlFor="nut-age" className={labelCls}>Age (years)</label>
-          <input id="nut-age" aria-label="Age" type="number" value={age} onChange={(e) => setAge(e.target.value)} className={inputCls} />
+          <input id="nut-age" aria-label="Age" {...FIELDS.generatePlan.age} type="number" value={age} onChange={(e) => setAge(e.target.value)} className={inputCls} />
         </div>
         <div>
           <label htmlFor="nut-ft" className={labelCls}>Height — feet</label>

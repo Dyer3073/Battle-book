@@ -12,16 +12,16 @@
 
 import type { CSSProperties } from "react";
 import {
-  LINE4_OPTIONS,
-  LINE6_WARTIME_OPTIONS,
-  LINE7_OPTIONS,
-  LINE9_NBC_OPTIONS,
-  NATO_ALPHABET,
-  PROWORDS,
-  ZAP_NUMBER_HELPER,
-  medevacReadout,
-  EMPTY_MEDEVAC,
-  type MedevacState,
+LINE4_OPTIONS,
+LINE6_WARTIME_OPTIONS,
+LINE7_OPTIONS,
+LINE9_NBC_OPTIONS,
+NATO_ALPHABET,
+PROWORDS,
+ZAP_NUMBER_HELPER,
+medevacReadout,
+EMPTY_MEDEVAC,
+type MedevacState,
 } from "./fieldkit";
 import { DECK_PANELS, deckKnots, deckSignals, DECK_SIGNAL_IDS_A, DECK_SIGNAL_IDS_B } from "./deck";
 import { EMERGENCY_CARDS, type EmergencyCardData } from "./emergency";

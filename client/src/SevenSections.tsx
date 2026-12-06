@@ -24,6 +24,8 @@ import { anchorSlug } from "./paths";
 import type { PackEntry, PackSection, PackTable, PackTile } from "./seven";
 import { HonestyLine, ScopeToggle, ShowEverythingFooter, useSectionScope } from "./scope";
 import { branchNamedIn } from "./branchTag";
+import { GuideEntryActions } from "./GuideReader";
+import { CplStudyPackSection } from "./Flashcards";
 
 /** Pack sections whose tiles are per-service structures (ux-reorg.md
  * §A.3): the Scope Toggle narrows the hub to universal tiles + the
@@ -184,6 +186,11 @@ export function PackEntryCard({
           {"See the promotion gate on " + (entry.rankSheetLabel ?? "the rank sheet") + " →"}
         </button>
       ) : null}
+      {/* Corporals Course Study Library: entries with a book in
+          guideFiles.ts get the digital-study-book actions (reader +
+          original-PDF save) under the card. Every other section's
+          entries have no book and render nothing here. */}
+      <GuideEntryActions entryId={entry.id} entryName={entry.name} />
     </article>
   );
 }
@@ -444,6 +451,12 @@ export function PackSectionView({
             <div className="mb-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
               <p className="text-sm text-[var(--text)]">{activeTile.intro}</p>
             </div>
+            {/* Corporals Course Study Library only (tile.studyPack):
+                the EPME4000 flashcards + study questions panel sits
+                at the top of the tile, above the entries; a tile
+                search filters entries, so the panel steps aside
+                while one is running. */}
+            {activeTile.studyPack && q === "" ? <CplStudyPackSection /> : null}
             {visibleEntries.length === 0 ? (
               <p className="text-base text-[var(--dim)]">
                 No entries in {activeTile.label} match “{query}” — clear the search to see all {activeTile.entries.length}.

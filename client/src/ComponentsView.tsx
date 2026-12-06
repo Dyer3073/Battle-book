@@ -23,19 +23,19 @@ import { ScopeToggle, ShowEverythingFooter, useSectionScope } from "./scope";
 import { branchNamedIn } from "./branchTag";
 import { anchorSlug } from "./paths";
 import {
-  BEFORE_YOU_SIGN,
-  CHECKLIST_INTRO,
-  CHECKLIST_TILE,
-  CHECKLIST_TITLE,
-  CHECKLIST_WHO,
-  COMPONENTS_INTRO,
-  COMPONENTS_STANDING,
-  COMPONENT_TILES,
-  COVERAGE_MATRIX,
-  PROGRAMS_NAMED_LINE,
-  type CompCrossLink,
-  type CompEntry,
-  type CompViewKey,
+BEFORE_YOU_SIGN,
+CHECKLIST_INTRO,
+CHECKLIST_TILE,
+CHECKLIST_TITLE,
+CHECKLIST_WHO,
+COMPONENTS_INTRO,
+COMPONENTS_STANDING,
+COMPONENT_TILES,
+COVERAGE_MATRIX,
+PROGRAMS_NAMED_LINE,
+type CompCrossLink,
+type CompEntry,
+type CompViewKey,
 } from "./components";
 
 const ALL_TILES = [

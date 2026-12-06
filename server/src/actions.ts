@@ -11,8 +11,35 @@
 // targets are weight-based estimates, labeled as such in the UI.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { Privileged } from "@space/privileged";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import * as schema from "./schema";
+import {
+  OUTPOST_PRODUCT_BY_ID,
+  OUTPOST_SHIPPING_CENTS,
+  OUTPOST_TAX_CENTS,
+  canActivateProduct,
+  computeUnitPriceCents,
+  generateOrderId,
+  isCustomKind,
+  validateConfiguration,
+  validateTransition,
+  variantLabel,
+  type OutpostOrderStatus,
+  type OutpostProductKind,
+} from "./outpostLogic";
+import {
+  CREATOR_MIN_CODE_LENGTH,
+  CREATOR_SESSION_ABSOLUTE_MS,
+  CREATOR_SESSION_IDLE_MS,
+  generateSessionToken,
+  hashCreatorCode,
+  hashFingerprint,
+  hashSessionToken,
+  lockoutMinutesForFailures,
+  redactAuditJson,
+  verifyCreatorCode,
+} from "./creatorLogic";
 
 /* ------------------------------------------------------------------ */
 /* Seed news — real articles, verbatim URLs, verified sources only     */
@@ -276,7 +303,7 @@ const contributionShape = z.object({
   body: z.string(),
   kind: z.enum(["OFFICIAL", "FIELD_NOTE"]),
   sourceUrl: z.string(),
-  status: z.enum(["pending", "approved", "rejected"]),
+  status: z.enum(["pending", "approved", "rejected", "returned"]),
   createdAt: z.string(),
 });
 
@@ -1065,7 +1092,7 @@ const squadShape = z.object({
 
 const feedbackShape = z.object({
   id: z.number(),
-  type: z.enum(["working", "broken", "missing", "correction", "flag"]),
+  type: z.enum(["working", "broken", "missing", "correction", "flag", "complaint", "suggestion"]),
   section: z.string(),
   entryId: z.string(),
   body: z.string(),
@@ -1078,7 +1105,7 @@ const feedbackShape = z.object({
 
 const alertShape = z.object({
   key: z.string(),
-  category: z.enum(["checkin", "deadline", "mentorship", "review", "people"]),
+  category: z.enum(["checkin", "deadline", "mentorship", "review", "people", "outpost", "creator"]),
   text: z.string(),
   detail: z.string(),
   targetView: z.string(),
@@ -1451,6 +1478,90 @@ async function computeAlerts(ctx: Ctx, me: ProfileRow): Promise<ComputedAlert[]>
     });
   }
 
+  /* ----- The Outpost: my orders + the maker queue --------------------- */
+  // Member side: an order whose proof is pending is waiting on MY
+  // decision — the one Outpost state that blocks on the member. The
+  // key carries the current proof id, so a new proof version alerts
+  // again. Maker side (Outpost admins only): orders in Received or
+  // Proof changes requested are waiting on the maker.
+  const myOrders = await db
+    .select()
+    .from(schema.shopOrders)
+    .where(eq(schema.shopOrders.profileId, me.id));
+  for (const order of myOrders) {
+    if (order.status === "proof-pending") {
+      const items = await loadOrderItems(ctx, order.id);
+      const proofIds = items.map((i) => i.proofId ?? 0).join(".");
+      alerts.push({
+        key: `outpost-proof:${order.id}:${proofIds}`,
+        category: "outpost",
+        text: `A proof is waiting for your approval on Outpost order ${order.id}.`,
+        detail:
+          "Nothing custom is made before you approve its proof. Open My Orders in The Outpost to see it, approve it, or request changes.",
+        targetView: "outpost",
+        targetAnchor: "My Orders",
+        cta: "Review the proof",
+      });
+    } else if (order.status === "shipped") {
+      alerts.push({
+        key: `outpost-shipped:${order.id}:${order.updatedAt.getTime()}`,
+        category: "outpost",
+        text: `Outpost order ${order.id} has shipped.`,
+        detail:
+          "Your tracking number is on the order in My Orders — and you can mark it arrived there once it's in hand.",
+        targetView: "outpost",
+        targetAnchor: "My Orders",
+        cta: "Track my order",
+      });
+    }
+  }
+  if (await isOutpostAdmin(ctx, me.id)) {
+    const allOrders = await db.select().from(schema.shopOrders);
+    const waiting = allOrders.filter(
+      (o) => o.status === "received" || o.status === "proof-changes-requested",
+    );
+    if (waiting.length > 0) {
+      const fingerprint = waiting
+        .map((o) => `${o.id}:${o.status}:${o.updatedAt.getTime()}`)
+        .join(".");
+      alerts.push({
+        key: `outpost-queue:${waiting.length}:${fingerprint}`,
+        category: "outpost",
+        text: `${waiting.length} Outpost order${waiting.length === 1 ? " is" : "s are"} waiting on the maker.`,
+        detail:
+          "New orders need a proof (customs) or production, and changes-requested orders need a new proof. The maker queue is in The Outpost.",
+        targetView: "outpost",
+        targetAnchor: "Outpost Admin",
+        cta: "Open the maker queue",
+      });
+    }
+  }
+
+  /* ----- Creator notices: stored messages from the creator --------- */
+  // Unlike everything above, these are not computed — the creator
+  // wrote them (a warning, a removal notice, a complaint reply, a
+  // suggestion update, an order note), so they are stored rows
+  // (creator_member_notices) surfaced here with their own read state.
+  const notices = await db
+    .select()
+    .from(schema.creatorMemberNotices)
+    .where(eq(schema.creatorMemberNotices.recipientProfileId, me.id))
+    .orderBy(desc(schema.creatorMemberNotices.id))
+    .limit(30);
+  for (const n of notices) {
+    const isFeedbackNotice =
+      n.kind === "complaint_reply" || n.kind === "complaint_status" || n.kind === "suggestion_update";
+    alerts.push({
+      key: `creator-notice:${n.id}`,
+      category: "creator",
+      text: n.title,
+      detail: n.body,
+      targetView: isFeedbackNotice ? "feedback" : n.kind === "order_note" ? "outpost" : "alerts",
+      targetAnchor: isFeedbackNotice ? "My Feedback" : n.kind === "order_note" ? "My Orders" : "",
+      cta: isFeedbackNotice ? "Read it in My Feedback" : n.kind === "order_note" ? "Open My Orders" : "Read",
+    });
+  }
+
   return alerts;
 }
 
@@ -1466,6 +1577,12 @@ async function computeAlerts(ctx: Ctx, me: ProfileRow): Promise<ComputedAlert[]>
 
 const BUDDY_FUTURE_SECTIONS = ["MOS Library", "Benefits", "Boot Camp", "Becoming an Officer", "Get Ready", "Fitness Calculators", "Lingo", "Weapon Systems", "Annual Qualification", "Guard & Reserve", "Know Your Rights", "Partner Forces", "Songs, Anthem & Pledge + Flags", "Special Forces & Elite Units", "Allied Special Forces", "Qualifications, Schools & Certifications", "Connect with a Recruiter",
   "Nutrition",
+  // Coverage completion (Dec 5, 2026) — mirror of client buddy.ts,
+  // reconciled in full: the client's future list (which mirrors
+  // FUTURE_SEARCH_SECTIONS in App.tsx) also carries these, and the
+  // server mirror had drifted behind it, silently ungrounding
+  // spouse/future Buddy answers from sections those tracks open.
+  "Commissioning from the Ranks", "Parents & Loved Ones", "ROTC & Academies", "What Changed", "My Binder", "Trails & Camping",
 ];
 const BUDDY_SPOUSE_SECTIONS = ["Spouse Hub", "Benefits", "Mail Call", "Deals & Discounts", "Family & Life Events", "Lingo", "Know Your Rights", "Family Care Plan & Deployment Readiness", "VA Home Loan Center", "Partner Forces", "Songs, Anthem & Pledge + Flags", "Kids & Schools", "Travel, Space-A & Lodging", "Tax & Residency", "Voting Center", "Health Care & TRICARE", "Switching Components", "Reenlistment & IRR", "Official Channels", "Relief Societies", "Pay Charts & Rates", "Chaplains & Religious Life", "Honors & Burial", "OCONUS Family Papers",
   "Nutrition",
@@ -1474,6 +1591,12 @@ const BUDDY_SPOUSE_SECTIONS = ["Spouse Hub", "Benefits", "Mail Call", "Deals & D
   "MEB/PEB (IDES) Guide", "CLEP/DANTES + JST", "Housing Pack", "Car-Buying Guide", "OPSEC & Social Media", "Give-Back",
   // Red-Team Gap Fills (Nov 9, 2026) — mirror of client buddy.ts.
   "Spouse Work Abroad & After a PCS", "VA Caregiver Support & EFMP Respite", "Germany Living Guide", "Building Credit From Zero", "General Orders", "Retiree Uniform & Ceremony",
+  // Coverage completion (Dec 5, 2026) — mirror of client buddy.ts,
+  // reconciled in full: the client's spouse list also carries
+  // these spouse-open sections, and the server mirror had drifted
+  // behind it (Volunteer for Deployment and PME were grounded
+  // client-side but re-filtered out here).
+  "Volunteer for Deployment", "PME & Leadership Schools", "Commissioning from the Ranks", "Credentials for Your Job", "How Assignments Work", "Veterans' Preference & Federal Jobs", "TSP Center", "First 30 Days", "First Year Out", "When It Goes Wrong", "My Installation", "Trails & Camping",
 ];
 
 function buddyAllowedSections(track: string): string[] | null {
@@ -1690,6 +1813,1080 @@ function parseRunSplits(splitsJson: string): { n: number; seconds: number }[] {
 }
 
 const saveRunResponse = z.object({ ok: z.literal(true), runId: z.number() });
+
+/* ------------------------------ The Outpost ------------------------------ */
+// The shop (spec ~/workspace/battle-book/shop-spec.md). All rules of
+// consequence live in ./outpostLogic.ts (price table, §5 state
+// machine, §7a rights gate) and are enforced here on every write —
+// the client never sets a price, a status, or a proof state directly.
+//
+// CHECKOUT GATE: OUTPOST_CHECKOUT_ENABLED is false at launch.
+// Christian has not picked the POD provider, settled the business
+// form, or opened Stripe (spec §10), so orders are placed as UNPAID
+// requests: the full intake → proof → production → shipping loop
+// runs in-app, no money moves, and no card data exists anywhere.
+// Wiring Stripe Checkout later is contained: flip the flag, set
+// stripeCheckoutId/stripePaymentId on payment, and gate the
+// Received → In production advance on paymentState === "paid".
+const OUTPOST_CHECKOUT_ENABLED = false;
+
+type ShopOrderRow = typeof schema.shopOrders.$inferSelect;
+type ShopItemRow = typeof schema.shopOrderItems.$inferSelect;
+type ShopProofRow = typeof schema.shopProofs.$inferSelect;
+
+interface OutpostEvent {
+  state: string;
+  at: string;
+  by: string;
+}
+
+function parseEvents(json: string): OutpostEvent[] {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e): e is OutpostEvent =>
+        !!e && typeof e === "object" && typeof (e as OutpostEvent).state === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function parseJsonObject(json: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseStringArray(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Outpost admin profile ids, stored in app_state. First run: the
+ * earliest profile (the owner's — Christian is the first admin, §6)
+ * is designated and the designation persisted, so later profiles
+ * never inherit it by accident. */
+async function outpostAdminIds(ctx: Ctx): Promise<number[]> {
+  const db = ctx.db<typeof schema>();
+  const state = await db
+    .select()
+    .from(schema.appState)
+    .where(eq(schema.appState.key, "outpost_admin_ids"));
+  const raw = state[0]?.value ?? "";
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        const ids = parsed.filter((n): n is number => typeof n === "number" && n > 0);
+        if (ids.length > 0) return ids;
+      }
+    } catch {
+      /* fall through to first-run designation */
+    }
+  }
+  const profiles = await db.select().from(schema.profiles).orderBy(asc(schema.profiles.id));
+  const first = profiles[0];
+  if (!first) return [];
+  await db
+    .insert(schema.appState)
+    .values({ key: "outpost_admin_ids", value: JSON.stringify([first.id]) })
+    .onConflictDoUpdate({
+      target: schema.appState.key,
+      set: { value: JSON.stringify([first.id]) },
+    });
+  return [first.id];
+}
+
+async function isOutpostAdmin(ctx: Ctx, profileId: number): Promise<boolean> {
+  return (await outpostAdminIds(ctx)).includes(profileId);
+}
+
+async function setOutpostAdminIds(ctx: Ctx, ids: number[]): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db
+    .insert(schema.appState)
+    .values({ key: "outpost_admin_ids", value: JSON.stringify(ids) })
+    .onConflictDoUpdate({
+      target: schema.appState.key,
+      set: { value: JSON.stringify(ids) },
+    });
+}
+
+/** Effective catalog state: the static price table (outpostLogic)
+ * with admin overrides applied. Returns null for an unknown id. */
+async function outpostEffectiveProduct(
+  ctx: Ctx,
+  productId: string,
+): Promise<{ basePriceCents: number; active: boolean } | null> {
+  const def = OUTPOST_PRODUCT_BY_ID.get(productId);
+  if (!def) return null;
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.shopProductOverrides)
+    .where(eq(schema.shopProductOverrides.productId, productId));
+  const override = rows[0];
+  if (!override) return { basePriceCents: def.basePriceCents, active: true };
+  return {
+    basePriceCents: override.priceCents ?? def.basePriceCents,
+    active: override.active === 1,
+  };
+}
+
+async function loadOrderItems(ctx: Ctx, orderId: string): Promise<ShopItemRow[]> {
+  const db = ctx.db<typeof schema>();
+  return db
+    .select()
+    .from(schema.shopOrderItems)
+    .where(eq(schema.shopOrderItems.orderId, orderId))
+    .orderBy(asc(schema.shopOrderItems.id));
+}
+
+async function loadProof(ctx: Ctx, proofId: number | null): Promise<ShopProofRow | null> {
+  if (proofId === null) return null;
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.shopProofs).where(eq(schema.shopProofs.id, proofId));
+  return rows[0] ?? null;
+}
+
+const outpostProofShape = z.object({
+  id: z.number(),
+  version: z.number(),
+  imageRefs: z.array(z.string()),
+  state: z.string(),
+  memberNote: z.string(),
+  createdAt: z.string(),
+  decidedAt: z.string().nullable(),
+});
+
+const outpostItemShape = z.object({
+  id: z.number(),
+  productId: z.string(),
+  productTitle: z.string(),
+  kind: z.string(),
+  variantLabel: z.string(),
+  qty: z.number(),
+  unitPriceCents: z.number(),
+  configuration: z.record(z.string(), z.string()),
+  design: z.record(z.string(), z.unknown()),
+  proof: outpostProofShape.nullable(),
+});
+
+const outpostOrderShape = z.object({
+  id: z.string(),
+  profileId: z.number(),
+  memberName: z.string(),
+  status: z.string(),
+  subtotalCents: z.number(),
+  shippingCents: z.number(),
+  taxCents: z.number(),
+  totalCents: z.number(),
+  paymentState: z.string(),
+  shippingAddress: z.record(z.string(), z.string()),
+  events: z.array(z.object({ state: z.string(), at: z.string(), by: z.string() })),
+  items: z.array(outpostItemShape),
+  shipment: z
+    .object({
+      carrier: z.string(),
+      trackingNumber: z.string(),
+      shippedAt: z.string(),
+      deliveredAt: z.string().nullable(),
+    })
+    .nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+type OutpostOrderOut = z.infer<typeof outpostOrderShape>;
+
+/** Serializes one order for the client. The shipping address is
+ * included ONLY when `includeAddress` — the ordering member's own
+ * reads and an admin's fulfillment reads; no other path exists. */
+async function serializeOutpostOrder(
+  ctx: Ctx,
+  order: ShopOrderRow,
+  includeAddress: boolean,
+): Promise<OutpostOrderOut> {
+  const db = ctx.db<typeof schema>();
+  const items = await loadOrderItems(ctx, order.id);
+  const itemOuts = [];
+  for (const item of items) {
+    const proof = await loadProof(ctx, item.proofId);
+    itemOuts.push({
+      id: item.id,
+      productId: item.productId,
+      productTitle: item.productTitle,
+      kind: item.kind,
+      variantLabel: item.variantLabel,
+      qty: item.qty,
+      unitPriceCents: item.unitPriceCents,
+      configuration: parseJsonObject(item.configurationJson) as Record<string, string>,
+      design: parseJsonObject(item.designJson),
+      proof: proof
+        ? {
+            id: proof.id,
+            version: proof.version,
+            imageRefs: parseStringArray(proof.imageRefsJson),
+            state: proof.state,
+            memberNote: proof.memberNote,
+            createdAt: proof.createdAt.toISOString(),
+            decidedAt: proof.decidedAt ? proof.decidedAt.toISOString() : null,
+          }
+        : null,
+    });
+  }
+  const shipments = await db
+    .select()
+    .from(schema.shopShipments)
+    .where(eq(schema.shopShipments.orderId, order.id))
+    .orderBy(desc(schema.shopShipments.id));
+  const ship = shipments[0];
+  const profiles = await db.select().from(schema.profiles);
+  const owner = profiles.find((p) => p.id === order.profileId);
+  const address = parseJsonObject(order.shippingAddressJson) as Record<string, string>;
+  return {
+    id: order.id,
+    profileId: order.profileId,
+    memberName: owner ? [owner.rank, owner.displayName].filter(Boolean).join(" ") : "Member",
+    status: order.status,
+    subtotalCents: order.subtotalCents,
+    shippingCents: order.shippingCents,
+    taxCents: order.taxCents,
+    totalCents: order.totalCents,
+    paymentState: order.paymentState,
+    shippingAddress: includeAddress ? address : {},
+    events: parseEvents(order.eventsJson),
+    items: itemOuts,
+    shipment: ship
+      ? {
+          carrier: ship.carrier,
+          trackingNumber: ship.trackingNumber,
+          shippedAt: ship.shippedAt.toISOString(),
+          deliveredAt: ship.deliveredAt ? ship.deliveredAt.toISOString() : null,
+        }
+      : null,
+    createdAt: order.createdAt.toISOString(),
+    updatedAt: order.updatedAt.toISOString(),
+  };
+}
+
+/** Appends a state event and moves the order, in one write. Every
+ * status change in the shop goes through here so the member-visible
+ * timeline (§5) can never drift from the status itself. */
+async function applyOrderTransition(
+  ctx: Ctx,
+  order: ShopOrderRow,
+  next: OutpostOrderStatus,
+  by: "member" | "maker" | "system",
+  extra?: { paymentState?: ShopOrderRow["paymentState"] },
+): Promise<ShopOrderRow> {
+  const db = ctx.db<typeof schema>();
+  const events = parseEvents(order.eventsJson);
+  events.push({ state: next, at: new Date().toISOString(), by });
+  const patch: Partial<ShopOrderRow> = {
+    status: next,
+    eventsJson: JSON.stringify(events),
+    updatedAt: new Date(),
+  };
+  if (extra?.paymentState) patch.paymentState = extra.paymentState;
+  await db.update(schema.shopOrders).set(patch).where(eq(schema.shopOrders.id, order.id));
+  return { ...order, ...patch } as ShopOrderRow;
+}
+
+/** The transition context the state machine judges: does this order
+ * hold custom items, and is every custom item's current proof
+ * approved? */
+async function transitionContext(
+  ctx: Ctx,
+  order: ShopOrderRow,
+): Promise<{ hasCustomItems: boolean; allCustomProofsApproved: boolean }> {
+  const items = await loadOrderItems(ctx, order.id);
+  const customs = items.filter((i) => isCustomKind(i.kind as OutpostProductKind));
+  let allApproved = true;
+  for (const item of customs) {
+    const proof = await loadProof(ctx, item.proofId);
+    if (!proof || proof.state !== "approved") allApproved = false;
+  }
+  return { hasCustomItems: customs.length > 0, allCustomProofsApproved: allApproved };
+}
+
+async function loadOrderOrThrow(ctx: Ctx, orderId: string): Promise<ShopOrderRow> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.id, orderId));
+  const order = rows[0];
+  if (!order) throw new Error("That order doesn't exist.");
+  return order;
+}
+
+/* ------------------------- Creator Portal -------------------------- */
+// The creator's private console (spec:
+// ~/workspace/battle-book/creator-portal-spec.md). Every portal
+// action takes the session token the gate issued and verifies it on
+// the server, on every call — hiding a screen is never the access
+// control. The member active-profile mechanism is NOT an owner
+// credential: picking Christian's profile grants nothing here.
+//
+// The runtime cannot set cookies from actions, so the token rides
+// the action arguments and the client keeps it in the tab's
+// sessionStorage only (spec §4d fallback) — never localStorage,
+// never the code itself. Only the token's SHA-256 hash is stored.
+
+type CreatorCredentialRow = typeof schema.creatorCredentials.$inferSelect;
+type CreatorSessionRow = typeof schema.creatorSessions.$inferSelect;
+
+const CREATOR_GENERIC_LOGIN_ERROR = "That code didn't work.";
+
+async function loadCreatorCredential(ctx: Ctx): Promise<CreatorCredentialRow | null> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.creatorCredentials)
+    .orderBy(asc(schema.creatorCredentials.id))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** Writes one append-only audit row. Snapshots pass through the
+ * redactor, so codes, tokens, addresses, and payment fields can
+ * never land in the log even if a caller hands them over. */
+async function writeCreatorAudit(
+  ctx: Ctx,
+  args: {
+    credentialId: number | null;
+    actorProfileId: number | null;
+    action: string;
+    targetType?: string;
+    targetId?: string;
+    before?: unknown;
+    after?: unknown;
+    reason?: string;
+  },
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db.insert(schema.creatorAuditLog).values({
+    credentialId: args.credentialId,
+    actorProfileId: args.actorProfileId,
+    action: args.action,
+    targetType: args.targetType ?? "",
+    targetId: args.targetId ?? "",
+    beforeJson: redactAuditJson(args.before),
+    afterJson: redactAuditJson(args.after),
+    reason: args.reason ?? "",
+  });
+}
+
+/** Creates a stored creator-to-member notice (spec §9) — the only
+ * way a creator-written message exists tomorrow, since member alerts
+ * are otherwise computed live. */
+async function createCreatorNotice(
+  ctx: Ctx,
+  args: {
+    recipientProfileId: number;
+    kind: typeof schema.creatorMemberNotices.$inferInsert.kind;
+    title: string;
+    body: string;
+    relatedType?: string;
+    relatedId?: string;
+  },
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db.insert(schema.creatorMemberNotices).values({
+    recipientProfileId: args.recipientProfileId,
+    kind: args.kind,
+    title: args.title,
+    body: args.body,
+    relatedType: args.relatedType ?? "",
+    relatedId: args.relatedId ?? "",
+  });
+}
+
+async function issueCreatorSession(
+  ctx: Ctx,
+  credential: CreatorCredentialRow,
+  deviceLabel: string,
+): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  const token = generateSessionToken();
+  const now = new Date();
+  await db.insert(schema.creatorSessions).values({
+    credentialId: credential.id,
+    tokenHash: hashSessionToken(token),
+    deviceLabel: deviceLabel.slice(0, 80),
+    createdAt: now,
+    lastSeenAt: now,
+    expiresAt: new Date(now.getTime() + CREATOR_SESSION_ABSOLUTE_MS),
+  });
+  return token;
+}
+
+/** The one gate every portal action passes through. Verifies the
+ * session exists, the token hash matches, the session is neither
+ * revoked nor expired (absolute or idle), and touches lastSeenAt.
+ * Any failure throws the same refusal — no portal payload is ever
+ * returned to a member session, a maker-only session, or an expired
+ * creator session. */
+async function requireCreator(
+  ctx: Ctx,
+  token: string,
+): Promise<{ credential: CreatorCredentialRow; session: CreatorSessionRow }> {
+  const db = ctx.db<typeof schema>();
+  if (!token || typeof token !== "string") throw new Error("Creator sign-in required.");
+  const rows = await db
+    .select()
+    .from(schema.creatorSessions)
+    .where(eq(schema.creatorSessions.tokenHash, hashSessionToken(token)));
+  const session = rows[0];
+  const now = new Date();
+  if (
+    !session ||
+    session.revokedAt !== null ||
+    session.expiresAt.getTime() <= now.getTime() ||
+    session.lastSeenAt.getTime() + CREATOR_SESSION_IDLE_MS <= now.getTime()
+  ) {
+    throw new Error("Creator sign-in required.");
+  }
+  const credRows = await db
+    .select()
+    .from(schema.creatorCredentials)
+    .where(eq(schema.creatorCredentials.id, session.credentialId));
+  const credential = credRows[0];
+  if (!credential) throw new Error("Creator sign-in required.");
+  if (now.getTime() - session.lastSeenAt.getTime() > 60_000) {
+    await db
+      .update(schema.creatorSessions)
+      .set({ lastSeenAt: now })
+      .where(eq(schema.creatorSessions.id, session.id));
+  }
+  return { credential, session: { ...session, lastSeenAt: now } };
+}
+
+async function revokeCreatorSessions(
+  ctx: Ctx,
+  credentialId: number,
+  reason: string,
+  exceptSessionId?: number,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.creatorSessions)
+    .where(eq(schema.creatorSessions.credentialId, credentialId));
+  for (const s of rows) {
+    if (s.revokedAt !== null) continue;
+    if (exceptSessionId !== undefined && s.id === exceptSessionId) continue;
+    await db
+      .update(schema.creatorSessions)
+      .set({ revokedAt: new Date(), revokeReason: reason })
+      .where(eq(schema.creatorSessions.id, s.id));
+  }
+}
+
+/** Reads the one-time setup key from the deployment environment via
+ * the privileged host function (env CREATOR_SETUP_KEY, or a
+ * creator-setup-key.txt file in the space directory). Operator-side
+ * only: the key is generated outside the client, is never in the
+ * bundle, and setup refuses without it. */
+async function readCreatorSetupKey(ctx: Ctx): Promise<string> {
+  const { key } = await ctx.executePrivileged(Privileged.readCreatorSetupKey, {
+    spaceDir: ctx.spaceDir,
+  });
+  return key;
+}
+
+function profileDisplayName(p: ProfileRow): string {
+  return [p.rank, p.displayName].filter(Boolean).join(" ") || "Service Member";
+}
+
+/** A feedback row's effective queue state: legacy rows carry ""
+ * and read as their type's initial state. */
+function feedbackQueueState(r: typeof schema.feedback.$inferSelect): string {
+  if (r.queueState) return r.queueState;
+  if (r.type === "flag") return "open";
+  return "new";
+}
+
+const creatorTokenArg = z.string().min(10).max(200);
+
+/** Reported source rows that live in the Flags queue (not Approvals):
+ *  the four request types — they have no pending member-facing state,
+ *  so a report on one is pure moderation work. */
+async function countReportedSourceRows(ctx: Ctx): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  let n = 0;
+  for (const table of [
+    schema.mentorRequests,
+    schema.peopleRequests,
+    schema.spouseRequests,
+  ]) {
+    const rows = await db
+      .select({ id: table.id })
+      .from(table)
+      .where(eq(table.reported, 1));
+    n += rows.length;
+  }
+  return n;
+}
+
+type FlagItem = {
+  key: string;
+  source: string;
+  id: number;
+  targetType: string;
+  targetTitle: string;
+  targetBody: string;
+  reporterName: string;
+  reason: string;
+  details: string;
+  priority: string;
+  isPublic: boolean;
+  authorProfileId: number | null;
+  createdAt: string;
+};
+
+/** The Flags union (§6b): open entry flags + open/escalated
+ *  moderation reports + reported request rows. Pending-review content
+ *  rows with reported = 1 stay in Approvals (with their badge), per the
+ *  §6b routing rule; once such a row is published and still reported it
+ *  surfaces here instead, because it is no longer pending anywhere. */
+async function collectFlagItems(ctx: Ctx): Promise<FlagItem[]> {
+  const db = ctx.db<typeof schema>();
+  const items: FlagItem[] = [];
+  const entryFlags = await db
+    .select()
+    .from(schema.feedback)
+    .where(eq(schema.feedback.type, "flag"))
+    .orderBy(asc(schema.feedback.id))
+    .limit(200);
+  for (const r of entryFlags) {
+    // Undecided entry flags: legacy rows read as "open", new rows as
+    // "new"/"read" — anything that is not "decided" is still work.
+    if (feedbackQueueState(r) === "decided") continue;
+    const title = r.entryId || "Reference entry";
+    items.push({
+      key: `entry_flag:${r.id}`,
+      source: "entry_flag",
+      id: r.id,
+      targetType: "reference_entry",
+      targetTitle: title,
+      targetBody: r.body,
+      reporterName: [r.rank, r.displayName].filter(Boolean).join(" ") || "Service Member",
+      reason: "wrong_information",
+      details: r.body,
+      priority: r.priority,
+      isPublic: true,
+      authorProfileId: null,
+      createdAt: r.createdAt.toISOString(),
+    });
+  }
+  const reports = await db
+    .select()
+    .from(schema.moderationReports)
+    .where(inArray(schema.moderationReports.status, ["open", "escalated"]))
+    .orderBy(asc(schema.moderationReports.id))
+    .limit(200);
+  for (const r of reports) {
+    items.push({
+      key: `moderation_report:${r.id}`,
+      source: "moderation_report",
+      id: r.id,
+      targetType: r.targetType,
+      targetTitle: `${r.targetType} · ${r.targetId}`,
+      targetBody: r.details,
+      reporterName: r.reporterDisplayName,
+      reason: r.reason,
+      details: r.details,
+      priority: r.status === "escalated" ? "high" : "normal",
+      isPublic: true,
+      authorProfileId: r.targetProfileId,
+      createdAt: r.createdAt.toISOString(),
+    });
+  }
+  const pushRequestFlags = async (
+    source: string,
+    rows: { id: number; note: string; createdAt: Date }[],
+  ) => {
+    for (const r of rows) {
+      items.push({
+        key: `${source}:${r.id}`,
+        source,
+        id: r.id,
+        targetType: source,
+        targetTitle: `${source.replace("_", " ")} #${r.id}`,
+        targetBody: r.note,
+        reporterName: "A member",
+        reason: "reported",
+        details: r.note,
+        priority: "normal",
+        isPublic: false,
+        authorProfileId: null,
+        createdAt: r.createdAt.toISOString(),
+      });
+    }
+  };
+  const mentorReqs = await db
+    .select()
+    .from(schema.mentorRequests)
+    .where(eq(schema.mentorRequests.reported, 1))
+    .orderBy(asc(schema.mentorRequests.id))
+    .limit(200);
+  await pushRequestFlags(
+    "mentor_request",
+    mentorReqs.map((r) => ({ id: r.id, note: r.message, createdAt: r.createdAt })),
+  );
+  const peopleReqs = await db
+    .select()
+    .from(schema.peopleRequests)
+    .where(eq(schema.peopleRequests.reported, 1))
+    .orderBy(asc(schema.peopleRequests.id))
+    .limit(200);
+  await pushRequestFlags(
+    "people_request",
+    peopleReqs.map((r) => ({ id: r.id, note: r.note, createdAt: r.createdAt })),
+  );
+  const spouseReqs = await db
+    .select()
+    .from(schema.spouseRequests)
+    .where(eq(schema.spouseRequests.reported, 1))
+    .orderBy(asc(schema.spouseRequests.id))
+    .limit(200);
+  await pushRequestFlags(
+    "spouse_request",
+    spouseReqs.map((r) => ({ id: r.id, note: r.note, createdAt: r.createdAt })),
+  );
+  // Published (approved) content rows still carrying reported = 1.
+  const publishedSources: {
+    source: string;
+    table: typeof schema.warStories | typeof schema.wallOfHonor | typeof schema.mentors | typeof schema.peopleListings | typeof schema.spouseListings;
+    statusCol: "status" | "reviewStatus";
+    titleOf: (r: Record<string, unknown>) => string;
+    bodyOf: (r: Record<string, unknown>) => string;
+    authorOf: (r: Record<string, unknown>) => number | null;
+  }[] = [
+    {
+      source: "war_story",
+      table: schema.warStories,
+      statusCol: "status",
+      titleOf: (r) => String(r.title ?? "War story"),
+      bodyOf: (r) => String(r.body ?? ""),
+      authorOf: () => null,
+    },
+    {
+      source: "wall_tribute",
+      table: schema.wallOfHonor,
+      statusCol: "status",
+      titleOf: (r) => `Tribute · ${String(r.name ?? "")}`,
+      bodyOf: (r) => String(r.tributeText ?? ""),
+      authorOf: () => null,
+    },
+    {
+      source: "mentor_listing",
+      table: schema.mentors,
+      statusCol: "status",
+      titleOf: (r) => `Mentor · ${String(r.displayName ?? "")}`,
+      bodyOf: (r) => String(r.bio ?? ""),
+      authorOf: () => null,
+    },
+    {
+      source: "people_listing",
+      table: schema.peopleListings,
+      statusCol: "reviewStatus",
+      titleOf: (r) => `Listing · ${String(r.displayName ?? "")}`,
+      bodyOf: (r) => String(r.about ?? ""),
+      authorOf: (r) => (typeof r.profileId === "number" ? r.profileId : null),
+    },
+    {
+      source: "spouse_listing",
+      table: schema.spouseListings,
+      statusCol: "reviewStatus",
+      titleOf: (r) => `Spouse listing · ${String(r.displayName ?? "")}`,
+      bodyOf: (r) => String(r.about ?? ""),
+      authorOf: (r) => (typeof r.profileId === "number" ? r.profileId : null),
+    },
+  ];
+  for (const ps of publishedSources) {
+    const rows = await db
+      .select()
+      .from(ps.table)
+      .where(
+        and(
+          eq(ps.table.reported, 1),
+          eq((ps.table as unknown as Record<string, unknown>)[ps.statusCol] as never, "approved"),
+        ),
+      )
+      .orderBy(asc(ps.table.id))
+      .limit(200);
+    for (const raw of rows as Record<string, unknown>[]) {
+      items.push({
+        key: `${ps.source}:${Number(raw.id)}`,
+        source: ps.source,
+        id: Number(raw.id),
+        targetType: ps.source,
+        targetTitle: ps.titleOf(raw),
+        targetBody: ps.bodyOf(raw),
+        reporterName: "A member",
+        reason: "reported",
+        details: String(raw.reviewNote ?? ""),
+        priority: "normal",
+        isPublic: true,
+        authorProfileId: ps.authorOf(raw),
+        createdAt: (raw.createdAt as Date).toISOString(),
+      });
+    }
+  }
+  const rank = (p: string) => (p === "safety_or_privacy" ? 0 : p === "high" ? 1 : 2);
+  items.sort((a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt));
+  return items;
+}
+
+/** Applies the "removed" outcome to a moderation report's target
+ *  through the source system's own rejected state (§6b) and notifies
+ *  the author when the target has one. Returns false when the target
+ *  could not be found. */
+async function applyFlagRemoval(
+  ctx: Ctx,
+  targetType: string,
+  targetId: string,
+  reason: string,
+  credentialId: number,
+): Promise<boolean> {
+  const db = ctx.db<typeof schema>();
+  const numericId = Number(targetId);
+  const now = new Date();
+  const rejectIn = async (
+    table:
+      | typeof schema.warStories
+      | typeof schema.wallOfHonor
+      | typeof schema.mentors
+      | typeof schema.peopleListings
+      | typeof schema.spouseListings
+      | typeof schema.contributions,
+    statusCol: "status" | "reviewStatus",
+    authorCol: "profileId" | "submitterProfileId" | null,
+  ): Promise<boolean> => {
+    if (!Number.isFinite(numericId)) return false;
+    const rows = await db.select().from(table).where(eq(table.id, numericId));
+    const r = rows[0] as Record<string, unknown> | undefined;
+    if (!r) return false;
+    const patch: Record<string, unknown> = {
+      [statusCol]: "rejected",
+      reviewedAt: now,
+      reviewedByCredentialId: credentialId,
+    };
+    if ("reported" in r) patch.reported = 0;
+    if ("reviewNote" in r) patch.reviewNote = reason;
+    if ("reviewReason" in r) patch.reviewReason = reason;
+    await db.update(table).set(patch as never).where(eq(table.id, numericId));
+    const authorId =
+      authorCol && typeof r[authorCol] === "number" ? (r[authorCol] as number) : null;
+    if (authorId) {
+      await createCreatorNotice(ctx, {
+        recipientProfileId: authorId,
+        kind: "content_removed",
+        title: "Your content was removed",
+        body: reason ? `Removed after a report. Reason: ${reason}` : "Removed after a report.",
+        relatedType: targetType,
+        relatedId: targetId,
+      });
+    }
+    return true;
+  };
+  switch (targetType) {
+    case "war_story":
+      return rejectIn(schema.warStories, "status", null);
+    case "wall_tribute":
+      return rejectIn(schema.wallOfHonor, "status", null);
+    case "mentor_listing":
+      return rejectIn(schema.mentors, "status", null);
+    case "people_listing":
+      return rejectIn(schema.peopleListings, "reviewStatus", "profileId");
+    case "spouse_listing":
+      return rejectIn(schema.spouseListings, "reviewStatus", "profileId");
+    case "contribution":
+      return rejectIn(schema.contributions, "status", "submitterProfileId");
+    default:
+      return false;
+  }
+}
+
+/** Decides a flag whose target is a source row (stories, tributes,
+ *  listings, requests). Dismiss clears the reported marker; remove
+ *  rides the source system's rejected state (or clears the marker for
+ *  requests, which have no public state to remove); warn requires an
+ *  author profile; escalate is audit-only (rows carry no priority).
+ *  Returns false when the row does not exist. */
+async function decideSourceRowFlag(
+  ctx: Ctx,
+  args: {
+    source: string;
+    id: number;
+    decision: "dismissed" | "removed" | "warned" | "escalated";
+    reason: string;
+    noteToReporter: string;
+    warnText: string;
+    credentialId: number;
+  },
+): Promise<boolean> {
+  const db = ctx.db<typeof schema>();
+  const now = new Date();
+  if (args.decision === "escalated") return true; // audit-only; the row stays reported
+  const warn = async (authorId: number | null) => {
+    if (!authorId) {
+      throw new Error("This item has no member account to warn — remove it or dismiss the flag.");
+    }
+    if (!args.warnText.trim()) throw new Error("A warning needs your words — write what the member should know.");
+    await createCreatorNotice(ctx, {
+      recipientProfileId: authorId,
+      kind: "warning",
+      title: "A message from the creator about your content",
+      body: args.warnText.trim(),
+      relatedType: args.source,
+      relatedId: String(args.id),
+    });
+  };
+  const removeWithNote = async (authorId: number | null) => {
+    if (authorId) {
+      await createCreatorNotice(ctx, {
+        recipientProfileId: authorId,
+        kind: "content_removed",
+        title: "Your content was removed",
+        body: args.reason
+          ? `Removed after a report. Reason: ${args.reason}`
+          : "Removed after a report.",
+        relatedType: args.source,
+        relatedId: String(args.id),
+      });
+    }
+  };
+  const handle = async (
+    table:
+      | typeof schema.warStories
+      | typeof schema.wallOfHonor
+      | typeof schema.mentors
+      | typeof schema.peopleListings
+      | typeof schema.spouseListings
+      | typeof schema.mentorRequests
+      | typeof schema.peopleRequests
+      | typeof schema.spouseRequests,
+    statusCol: "status" | "reviewStatus" | null,
+    authorCol: "profileId" | null,
+  ): Promise<boolean> => {
+    const rows = await db.select().from(table).where(eq(table.id, args.id));
+    const r = rows[0] as Record<string, unknown> | undefined;
+    if (!r) return false;
+    const authorId =
+      authorCol && typeof r[authorCol] === "number" ? (r[authorCol] as number) : null;
+    if (args.decision === "warned") await warn(authorId);
+    const patch: Record<string, unknown> = { reported: 0 };
+    if (args.decision === "removed") {
+      if (statusCol) {
+        patch[statusCol] = "rejected";
+        patch.reviewedAt = now;
+        patch.reviewedByCredentialId = args.credentialId;
+        if ("reviewNote" in r) patch.reviewNote = args.reason;
+        await removeWithNote(authorId);
+      }
+    }
+    await db.update(table).set(patch as never).where(eq(table.id, args.id));
+    return true;
+  };
+  switch (args.source) {
+    case "war_story":
+      return handle(schema.warStories, "status", null);
+    case "wall_tribute":
+      return handle(schema.wallOfHonor, "status", null);
+    case "mentor_listing":
+      return handle(schema.mentors, "status", null);
+    case "people_listing":
+      return handle(schema.peopleListings, "reviewStatus", "profileId");
+    case "spouse_listing":
+      return handle(schema.spouseListings, "reviewStatus", "profileId");
+    case "mentor_request":
+      return handle(schema.mentorRequests, null, null);
+    case "people_request":
+      return handle(schema.peopleRequests, null, null);
+    case "spouse_request":
+      return handle(schema.spouseRequests, null, null);
+    default:
+      return false;
+  }
+}
+
+type ApprovalItem = {
+  key: string;
+  source: string;
+  id: number;
+  title: string;
+  body: string;
+  submitter: string;
+  destination: string;
+  reported: boolean;
+  kind: string;
+  reviewNote: string;
+  createdAtDate: Date;
+};
+
+/** The Approvals union (§6e): pending items across contributions and
+ *  the five existing pending-review sources, oldest first. */
+async function collectApprovalItems(
+  ctx: Ctx,
+  source: string,
+): Promise<{ items: ApprovalItem[] }> {
+  const db = ctx.db<typeof schema>();
+  const items: ApprovalItem[] = [];
+  const want = (s: string) => source === "all" || source === s;
+  if (want("contribution")) {
+    const rows = await db
+      .select()
+      .from(schema.contributions)
+      .where(eq(schema.contributions.status, "pending"))
+      .orderBy(asc(schema.contributions.createdAt))
+      .limit(200);
+    for (const r of rows) {
+      items.push({
+        key: `contribution:${r.id}`,
+        source: "contribution",
+        id: r.id,
+        title: r.title,
+        body: r.body,
+        submitter:
+          [r.submitterRank, r.submitterDisplayName].filter(Boolean).join(" ") || "Service Member",
+        destination: `${r.targetType === "mos" ? "MOS entry" : "Guide"}: ${r.targetId}`,
+        reported: false,
+        kind: r.kind,
+        reviewNote: r.reviewReason,
+        createdAtDate: r.createdAt,
+      });
+    }
+  }
+  if (want("war_story")) {
+    const rows = await db
+      .select()
+      .from(schema.warStories)
+      .where(eq(schema.warStories.status, "pending"))
+      .orderBy(asc(schema.warStories.createdAt))
+      .limit(200);
+    for (const r of rows) {
+      items.push({
+        key: `war_story:${r.id}`,
+        source: "war_story",
+        id: r.id,
+        title: r.title,
+        body: r.body,
+        submitter: r.displayName || "Anonymous",
+        destination: "War Stories",
+        reported: r.reported === 1,
+        kind: "story",
+        reviewNote: r.reviewNote,
+        createdAtDate: r.createdAt,
+      });
+    }
+  }
+  if (want("wall_tribute")) {
+    const rows = await db
+      .select()
+      .from(schema.wallOfHonor)
+      .where(eq(schema.wallOfHonor.status, "pending"))
+      .orderBy(asc(schema.wallOfHonor.createdAt))
+      .limit(200);
+    for (const r of rows) {
+      items.push({
+        key: `wall_tribute:${r.id}`,
+        source: "wall_tribute",
+        id: r.id,
+        title: `Tribute · ${r.name}`,
+        body: r.tributeText,
+        submitter: r.addedBy || "A member",
+        destination: "Wall of Honor",
+        reported: r.reported === 1,
+        kind: "tribute",
+        reviewNote: r.reviewNote,
+        createdAtDate: r.createdAt,
+      });
+    }
+  }
+  if (want("mentor_listing")) {
+    const rows = await db
+      .select()
+      .from(schema.mentors)
+      .where(eq(schema.mentors.status, "pending"))
+      .orderBy(asc(schema.mentors.createdAt))
+      .limit(200);
+    for (const r of rows) {
+      items.push({
+        key: `mentor_listing:${r.id}`,
+        source: "mentor_listing",
+        id: r.id,
+        title: `Mentor · ${r.displayName}`,
+        body: r.bio,
+        submitter: r.displayName || "A mentor",
+        destination: "Mentor directory",
+        reported: r.reported === 1,
+        kind: "listing",
+        reviewNote: r.reviewNote,
+        createdAtDate: r.createdAt,
+      });
+    }
+  }
+  if (want("people_listing")) {
+    const rows = await db
+      .select()
+      .from(schema.peopleListings)
+      .where(eq(schema.peopleListings.reviewStatus, "pending"))
+      .orderBy(asc(schema.peopleListings.createdAt))
+      .limit(200);
+    for (const r of rows) {
+      items.push({
+        key: `people_listing:${r.id}`,
+        source: "people_listing",
+        id: r.id,
+        title: `Listing · ${r.displayName}`,
+        body: r.about,
+        submitter: r.displayName || "A member",
+        destination: "People directory",
+        reported: r.reported === 1,
+        kind: "listing",
+        reviewNote: r.reviewNote,
+        createdAtDate: r.createdAt,
+      });
+    }
+  }
+  if (want("spouse_listing")) {
+    const rows = await db
+      .select()
+      .from(schema.spouseListings)
+      .where(eq(schema.spouseListings.reviewStatus, "pending"))
+      .orderBy(asc(schema.spouseListings.createdAt))
+      .limit(200);
+    for (const r of rows) {
+      items.push({
+        key: `spouse_listing:${r.id}`,
+        source: "spouse_listing",
+        id: r.id,
+        title: `Spouse listing · ${r.displayName}`,
+        body: r.about,
+        submitter: r.displayName || "A spouse",
+        destination: "Spouse directory",
+        reported: r.reported === 1,
+        kind: "listing",
+        reviewNote: r.reviewNote,
+        createdAtDate: r.createdAt,
+      });
+    }
+  }
+  items.sort((a, b) => a.createdAtDate.getTime() - b.createdAtDate.getTime());
+  return { items };
+}
 
 export const Actions = {
   /* ------------------------------ Profile ------------------------------ */
@@ -2241,7 +3438,7 @@ export const Actions = {
   listContributions: defineAction({
     description: "Lists contributions, optionally filtered by status and MOS/guide target.",
     request: z.object({
-      status: z.enum(["pending", "approved", "rejected", "all"]).default("all"),
+      status: z.enum(["pending", "approved", "rejected", "returned", "all"]).default("all"),
       targetId: z.string().max(60).default(""),
     }),
     response: z.object({ contributions: z.array(contributionShape) }),
@@ -2280,6 +3477,10 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      // Creator Portal (§9): snapshot the submitter the way feedback
+      // snapshots its profile, so the portal's approval detail reads
+      // correctly even after the profile is edited.
+      const me = await currentProfileRow(ctx);
       const result = await db
         .insert(schema.contributions)
         .values({
@@ -2290,6 +3491,11 @@ export const Actions = {
           kind: args.kind,
           sourceUrl: args.sourceUrl,
           status: "pending",
+          submitterProfileId: me?.id ?? null,
+          submitterDisplayName: me?.displayName ?? "",
+          submitterRank: me?.rank ?? "",
+          submitterBranch: me?.branch ?? "",
+          submitterJobCode: me?.mosCode ?? "",
         })
         .returning({ id: schema.contributions.id });
       const inserted = result[0];
@@ -5528,17 +6734,21 @@ export const Actions = {
 
   submitFeedback: defineAction({
     description:
-      "Saves a member's feedback submission, tied to their profile with name, rank, branch, and job snapshotted from the profile as it stands.",
+      "Saves a member's feedback submission, tied to their profile with name, rank, branch, and job snapshotted from the profile as it stands. The Creator Portal wave adds two types on the same store: 'complaint' (a case for the creator, with a category and an optional link to what it is about) and 'suggestion' (an idea with a visible lifecycle). Both land in the portal's queues in state 'new'; a privacy/safety complaint starts at the highest priority.",
     request: z.object({
-      type: z.enum(["working", "broken", "missing", "correction"]),
+      type: z.enum(["working", "broken", "missing", "correction", "complaint", "suggestion"]),
       section: z.string().max(80).default(""),
       body: z.string().trim().min(3).max(2000),
+      category: z.string().max(40).default(""),
+      relatedType: z.string().max(40).default(""),
+      relatedId: z.string().max(80).default(""),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const me = await currentProfileRow(ctx);
       if (!me) throw new Error("Set up your profile first, then send feedback.");
+      const isComplaint = args.type === "complaint";
       const result = await db
         .insert(schema.feedback)
         .values({
@@ -5550,6 +6760,11 @@ export const Actions = {
           type: args.type,
           section: args.section,
           body: args.body,
+          queueState: "new",
+          priority: isComplaint && args.category === "privacy_safety" ? "safety_or_privacy" : "normal",
+          category: isComplaint || args.type === "suggestion" ? args.category : "",
+          relatedType: isComplaint ? args.relatedType : "",
+          relatedId: isComplaint ? args.relatedId : "",
         })
         .returning({ id: schema.feedback.id });
       const inserted = result[0];
@@ -5733,7 +6948,19 @@ export const Actions = {
         .from(schema.alertReads)
         .where(eq(schema.alertReads.profileId, me.id));
       const readKeys = new Set(reads.map((r) => r.alertKey));
-      const withState = alerts.map((a) => ({ ...a, read: readKeys.has(a.key) }));
+      // Creator notices carry their own read state on the notice row
+      // (readAt) in addition to the alert-reads pattern.
+      const noticeRows = await db
+        .select()
+        .from(schema.creatorMemberNotices)
+        .where(eq(schema.creatorMemberNotices.recipientProfileId, me.id));
+      const readNoticeKeys = new Set(
+        noticeRows.filter((n) => n.readAt !== null).map((n) => `creator-notice:${n.id}`),
+      );
+      const withState = alerts.map((a) => ({
+        ...a,
+        read: readKeys.has(a.key) || readNoticeKeys.has(a.key),
+      }));
       return {
         alerts: withState,
         unreadCount: withState.filter((a) => !a.read).length,
@@ -5755,6 +6982,23 @@ export const Actions = {
         .where(eq(schema.alertReads.profileId, me.id));
       if (!existing.some((r) => r.alertKey === args.key)) {
         await db.insert(schema.alertReads).values({ profileId: me.id, alertKey: args.key });
+      }
+      // A creator-notice key also stamps the notice row itself, so the
+      // notice's own read state agrees with the alert's.
+      const noticeMatch = /^creator-notice:(\d+)$/.exec(args.key);
+      if (noticeMatch) {
+        const noticeId = Number(noticeMatch[1]);
+        const rows = await db
+          .select()
+          .from(schema.creatorMemberNotices)
+          .where(eq(schema.creatorMemberNotices.id, noticeId));
+        const notice = rows[0];
+        if (notice && notice.recipientProfileId === me.id && notice.readAt === null) {
+          await db
+            .update(schema.creatorMemberNotices)
+            .set({ readAt: new Date() })
+            .where(eq(schema.creatorMemberNotices.id, noticeId));
+        }
       }
       ctx.invalidateQueries();
       return { ok: true };
@@ -7242,6 +8486,2915 @@ export const Actions = {
         });
       }
       return { squads: boards };
+    },
+  }),
+
+  /* ------------------------------ The Outpost ------------------------------ */
+  // Member + maker actions for the shop. Trust model, same as the
+  // rest of the app: the acting profile is resolved server-side via
+  // currentProfileRow and NO action accepts a profile id. A member
+  // reads and mutates only their own orders (ownership checked on
+  // every order action); maker actions additionally require Outpost
+  // admin. Shipping addresses serialize only for the owner and for
+  // an admin fulfilling the order (serializeOutpostOrder's flag).
+
+  getOutpostState: defineAction({
+    description:
+      "Returns The Outpost's launch state for the signed-in profile: whether checkout is enabled (false until Stripe is wired), whether this profile is an Outpost admin/maker, the admin product overrides (price/active) to merge over the static catalog, and the member's count of orders awaiting their proof decision.",
+    request: z.object({}),
+    response: z.object({
+      checkoutEnabled: z.boolean(),
+      isAdmin: z.boolean(),
+      overrides: z.array(
+        z.object({
+          productId: z.string(),
+          priceCents: z.number().nullable(),
+          active: z.boolean(),
+        }),
+      ),
+      awaitingMyDecision: z.number(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      const overrideRows = await db.select().from(schema.shopProductOverrides);
+      let awaiting = 0;
+      if (me) {
+        const mine = await db
+          .select()
+          .from(schema.shopOrders)
+          .where(eq(schema.shopOrders.profileId, me.id));
+        awaiting = mine.filter((o) => o.status === "proof-pending").length;
+      }
+      return {
+        checkoutEnabled: OUTPOST_CHECKOUT_ENABLED,
+        isAdmin: me ? await isOutpostAdmin(ctx, me.id) : false,
+        overrides: overrideRows.map((r) => ({
+          productId: r.productId,
+          priceCents: r.priceCents,
+          active: r.active === 1,
+        })),
+        awaitingMyDecision: awaiting,
+      };
+    },
+  }),
+
+  createOutpostOrder: defineAction({
+    description:
+      "Places an Outpost order request for the signed-in member. Prices are computed SERVER-side from the canonical price table plus admin overrides — the client's numbers are never trusted. While checkout is gated off the order is an unpaid request (paymentState 'unpaid'); no payment is taken and no card data exists. The order starts in 'received' with its first timeline event.",
+    request: z.object({
+      items: z
+        .array(
+          z.object({
+            productId: z.string().min(1).max(60),
+            qty: z.number().int().min(1).max(10),
+            configuration: z.record(z.string(), z.string()),
+            design: z.record(z.string(), z.unknown()).default({}),
+          }),
+        )
+        .min(1)
+        .max(5),
+      shippingAddress: z.object({
+        name: z.string().min(1).max(120),
+        line1: z.string().min(1).max(200),
+        line2: z.string().max(200).default(""),
+        city: z.string().min(1).max(80),
+        state: z.string().min(1).max(40),
+        zip: z.string().min(1).max(20),
+      }),
+    }),
+    response: z.object({ ok: z.literal(true), orderId: z.string() }),
+    async handler(ctx, args): Promise<{ ok: true; orderId: string }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first.");
+      // Price + validate every line server-side before writing anything.
+      const lines: {
+        productId: string;
+        title: string;
+        kind: string;
+        variant: string;
+        qty: number;
+        unitPrice: number;
+        configuration: Record<string, string>;
+        design: Record<string, unknown>;
+      }[] = [];
+      let subtotal = 0;
+      for (const item of args.items) {
+        const def = OUTPOST_PRODUCT_BY_ID.get(item.productId);
+        if (!def) throw new Error(`Unknown product "${item.productId}".`);
+        if (def.route === "coin-batch") {
+          // Coins are Step 2 (spec §11): listed with prices as
+          // pre-order batch designs, but batch mechanics don't exist
+          // yet — refuse the line rather than fake an order.
+          throw new Error(
+            `${def.title} is a challenge coin sold in pre-order batches — the first batch hasn't opened yet, so coins can't be ordered today.`,
+          );
+        }
+        const effective = await outpostEffectiveProduct(ctx, item.productId);
+        if (!effective || !effective.active) {
+          throw new Error(`${def.title} isn't available right now.`);
+        }
+        const configError = validateConfiguration(def, item.configuration);
+        if (configError) throw new Error(configError);
+        const priced = computeUnitPriceCents(
+          { ...def, basePriceCents: effective.basePriceCents },
+          item.configuration,
+        );
+        if (priced === null) throw new Error(`Couldn't price ${def.title}.`);
+        subtotal += priced * item.qty;
+        lines.push({
+          productId: def.id,
+          title: def.title,
+          kind: def.kind,
+          variant: variantLabel(def, item.configuration),
+          qty: item.qty,
+          unitPrice: priced,
+          configuration: item.configuration,
+          design: item.design,
+        });
+      }
+      const shipping = OUTPOST_SHIPPING_CENTS;
+      const tax = OUTPOST_TAX_CENTS;
+      // Unique OP- id (retry on the vanishingly unlikely collision).
+      let orderId = generateOrderId();
+      for (let tries = 0; tries < 5; tries++) {
+        const existing = await db
+          .select()
+          .from(schema.shopOrders)
+          .where(eq(schema.shopOrders.id, orderId));
+        if (existing.length === 0) break;
+        orderId = generateOrderId();
+      }
+      const now = new Date();
+      await db.insert(schema.shopOrders).values({
+        id: orderId,
+        profileId: me.id,
+        status: "received",
+        subtotalCents: subtotal,
+        shippingCents: shipping,
+        taxCents: tax,
+        totalCents: subtotal + shipping + tax,
+        paymentState: "unpaid",
+        shippingAddressJson: JSON.stringify(args.shippingAddress),
+        eventsJson: JSON.stringify([
+          { state: "received", at: now.toISOString(), by: "member" },
+        ]),
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (const line of lines) {
+        await db.insert(schema.shopOrderItems).values({
+          orderId,
+          productId: line.productId,
+          productTitle: line.title,
+          kind: line.kind,
+          variantLabel: line.variant,
+          qty: line.qty,
+          unitPriceCents: line.unitPrice,
+          configurationJson: JSON.stringify(line.configuration),
+          designJson: JSON.stringify(line.design),
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, orderId };
+    },
+  }),
+
+  getMyOutpostOrders: defineAction({
+    description:
+      "Returns the signed-in member's own Outpost orders, newest first, with items, current proofs, shipment, and the state timeline. Only the owner's rows are ever read — the profile is resolved server-side.",
+    request: z.object({}),
+    response: z.object({ orders: z.array(outpostOrderShape) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) return { orders: [] };
+      const rows = await db
+        .select()
+        .from(schema.shopOrders)
+        .where(eq(schema.shopOrders.profileId, me.id))
+        .orderBy(desc(schema.shopOrders.createdAt));
+      const orders: OutpostOrderOut[] = [];
+      for (const row of rows) orders.push(await serializeOutpostOrder(ctx, row, true));
+      return { orders };
+    },
+  }),
+
+  decideOutpostProof: defineAction({
+    description:
+      "The member approves the current proof on one of their own custom items, or requests changes with a note. Approving moves the order to 'proof-approved'; requesting changes moves it to 'proof-changes-requested' and the note rides on the proof for the maker. Enforced by the §5 state machine — a decision is only possible while a proof is pending.",
+    request: z.object({
+      orderId: z.string().min(1).max(20),
+      itemId: z.number().int().positive(),
+      decision: z.enum(["approved", "changes"]),
+      note: z.string().max(1000).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first.");
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      if (order.profileId !== me.id) throw new Error("That isn't your order.");
+      const items = await loadOrderItems(ctx, order.id);
+      const item = items.find((i) => i.id === args.itemId);
+      if (!item) throw new Error("That item isn't on this order.");
+      const proof = await loadProof(ctx, item.proofId);
+      if (!proof || proof.state !== "pending") {
+        throw new Error("There's no proof waiting on your decision for that item.");
+      }
+      if (args.decision === "changes" && args.note.trim() === "") {
+        throw new Error("Tell the maker what to change — a note is required to request changes.");
+      }
+      const next: OutpostOrderStatus =
+        args.decision === "approved" ? "proof-approved" : "proof-changes-requested";
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({ status: order.status, next, ...tctx });
+      if (!check.ok) throw new Error(check.reason);
+      await db
+        .update(schema.shopProofs)
+        .set({
+          state: args.decision === "approved" ? "approved" : "changes-requested",
+          memberNote: args.decision === "changes" ? args.note.trim() : "",
+          decidedAt: new Date(),
+        })
+        .where(eq(schema.shopProofs.id, proof.id));
+      await applyOrderTransition(ctx, order, next, "member");
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  cancelOutpostOrder: defineAction({
+    description:
+      "Cancels an order: the owning member, or an Outpost admin. The state machine refuses cancellation once an order is in production or shipped (§5).",
+    request: z.object({ orderId: z.string().min(1).max(20) }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first.");
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const admin = await isOutpostAdmin(ctx, me.id);
+      if (order.profileId !== me.id && !admin) throw new Error("That isn't your order.");
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({ status: order.status, next: "cancelled", ...tctx });
+      if (!check.ok) throw new Error(check.reason);
+      await applyOrderTransition(ctx, order, "cancelled", admin && order.profileId !== me.id ? "maker" : "member");
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  markOutpostOrderArrived: defineAction({
+    description:
+      "The owning member marks their shipped order arrived — the manual delivery confirmation for maker shipments (§5). Moves 'shipped' → 'delivered' and stamps the shipment's deliveredAt.",
+    request: z.object({ orderId: z.string().min(1).max(20) }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first.");
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      if (order.profileId !== me.id) throw new Error("That isn't your order.");
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({ status: order.status, next: "delivered", ...tctx });
+      if (!check.ok) throw new Error(check.reason);
+      await applyOrderTransition(ctx, order, "delivered", "member");
+      await db
+        .update(schema.shopShipments)
+        .set({ deliveredAt: new Date() })
+        .where(eq(schema.shopShipments.orderId, order.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  /* ----- Maker / admin (Outpost admin only from here) ----- */
+
+  listOutpostOrders: defineAction({
+    description:
+      "Maker queue: every Outpost order, newest first, optionally filtered by status. Admin-only — a non-admin gets an error, never another member's orders. Shipping addresses are included because the admin is the fulfiller (§6).",
+    request: z.object({
+      status: z
+        .enum([
+          "all",
+          "received",
+          "proof-pending",
+          "proof-approved",
+          "proof-changes-requested",
+          "in-production",
+          "shipped",
+          "delivered",
+          "cancelled",
+          "refunded",
+        ])
+        .default("all"),
+    }),
+    response: z.object({ orders: z.array(outpostOrderShape) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("The maker queue is for Outpost admins only.");
+      }
+      const rows = await db
+        .select()
+        .from(schema.shopOrders)
+        .orderBy(desc(schema.shopOrders.createdAt))
+        .limit(200);
+      const orders: OutpostOrderOut[] = [];
+      for (const row of rows) {
+        if (args.status !== "all" && row.status !== args.status) continue;
+        orders.push(await serializeOutpostOrder(ctx, row, true));
+      }
+      return { orders };
+    },
+  }),
+
+  uploadOutpostProof: defineAction({
+    description:
+      "Maker workbench: uploads a proof (1–2 images as data URLs) for one custom item on an order. Creates the next proof version, points the item at it, and moves the order to 'proof-pending' — the member's decision is now the gate (§2b). Refused from any other state by the state machine.",
+    request: z.object({
+      orderId: z.string().min(1).max(20),
+      itemId: z.number().int().positive(),
+      imageRefs: z.array(z.string().min(1).max(2_800_000)).min(1).max(2),
+    }),
+    response: z.object({ ok: z.literal(true), proofId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; proofId: number }> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("The proof workbench is for Outpost admins only.");
+      }
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const items = await loadOrderItems(ctx, order.id);
+      const item = items.find((i) => i.id === args.itemId);
+      if (!item) throw new Error("That item isn't on this order.");
+      if (!isCustomKind(item.kind as OutpostProductKind)) {
+        throw new Error("Stock items don't get proofs — only custom items do.");
+      }
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({ status: order.status, next: "proof-pending", ...tctx });
+      if (!check.ok) throw new Error(check.reason);
+      const prior = await db
+        .select()
+        .from(schema.shopProofs)
+        .where(eq(schema.shopProofs.orderItemId, item.id));
+      const version = prior.length + 1;
+      const inserted = await db
+        .insert(schema.shopProofs)
+        .values({
+          orderItemId: item.id,
+          version,
+          imageRefsJson: JSON.stringify(args.imageRefs),
+          state: "pending",
+          createdBy: me.id,
+        })
+        .returning({ id: schema.shopProofs.id });
+      const proof = inserted[0];
+      if (!proof) throw new Error("uploadOutpostProof: insert returned no rows");
+      await db
+        .update(schema.shopOrderItems)
+        .set({ proofId: proof.id })
+        .where(eq(schema.shopOrderItems.id, item.id));
+      await applyOrderTransition(ctx, order, "proof-pending", "maker");
+      ctx.invalidateQueries();
+      return { ok: true, proofId: proof.id };
+    },
+  }),
+
+  advanceOutpostOrder: defineAction({
+    description:
+      "Maker state advance for the non-shipping transitions: 'in-production' (custom orders only from an approved proof — the state machine enforces §2b rule 4), 'delivered', and 'refunded' (which also mirrors paymentState to refunded-full; while checkout is gated no money ever moved, so this is a record state).",
+    request: z.object({
+      orderId: z.string().min(1).max(20),
+      next: z.enum(["in-production", "delivered", "refunded"]),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("The maker queue is for Outpost admins only.");
+      }
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({ status: order.status, next: args.next, ...tctx });
+      if (!check.ok) throw new Error(check.reason);
+      await applyOrderTransition(
+        ctx,
+        order,
+        args.next,
+        "maker",
+        args.next === "refunded" ? { paymentState: "refunded-full" } : undefined,
+      );
+      if (args.next === "delivered") {
+        await db
+          .update(schema.shopShipments)
+          .set({ deliveredAt: new Date() })
+          .where(eq(schema.shopShipments.orderId, order.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  shipOutpostOrder: defineAction({
+    description:
+      "Marks an in-production order shipped. Carrier AND tracking number are required — the state machine refuses a shipment without both (§3b/§5) — and a shipment row is written in the same step.",
+    request: z.object({
+      orderId: z.string().min(1).max(20),
+      carrier: z.string().min(1).max(40),
+      trackingNumber: z.string().min(1).max(80),
+      providerOrderRef: z.string().max(80).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("The maker queue is for Outpost admins only.");
+      }
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const items = await loadOrderItems(ctx, order.id);
+      const route = items[0] ? (OUTPOST_PRODUCT_BY_ID.get(items[0].productId)?.route ?? "maker") : "maker";
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({
+        status: order.status,
+        next: "shipped",
+        ...tctx,
+        carrier: args.carrier,
+        trackingNumber: args.trackingNumber,
+      });
+      if (!check.ok) throw new Error(check.reason);
+      await db.insert(schema.shopShipments).values({
+        orderId: order.id,
+        route,
+        carrier: args.carrier.trim(),
+        trackingNumber: args.trackingNumber.trim(),
+        providerOrderRef: args.providerOrderRef,
+        shippedAt: new Date(),
+      });
+      await applyOrderTransition(ctx, order, "shipped", "maker");
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setOutpostProductOverride: defineAction({
+    description:
+      "Admin catalog control: set a product's price override (null restores the catalog price) and/or pause/resume it. The §7a rights gate is enforced here — a 'licensed' product cannot be activated without a license record reference, and the launch catalog holds no licensed products.",
+    request: z.object({
+      productId: z.string().min(1).max(60),
+      priceCents: z.number().int().min(0).max(10_000_00).nullable(),
+      active: z.boolean(),
+      licenseRef: z.string().max(200).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("Catalog control is for Outpost admins only.");
+      }
+      const def = OUTPOST_PRODUCT_BY_ID.get(args.productId);
+      if (!def) throw new Error(`Unknown product "${args.productId}".`);
+      if (args.active && !canActivateProduct(def.rights, args.licenseRef)) {
+        throw new Error(
+          "That product uses licensed marks — it can't be activated without a license record (spec §7a).",
+        );
+      }
+      const rows = await db
+        .select()
+        .from(schema.shopProductOverrides)
+        .where(eq(schema.shopProductOverrides.productId, args.productId));
+      const existing = rows[0];
+      if (existing) {
+        await db
+          .update(schema.shopProductOverrides)
+          .set({ priceCents: args.priceCents, active: args.active ? 1 : 0, updatedAt: new Date() })
+          .where(eq(schema.shopProductOverrides.id, existing.id));
+      } else {
+        await db.insert(schema.shopProductOverrides).values({
+          productId: args.productId,
+          priceCents: args.priceCents,
+          active: args.active ? 1 : 0,
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  getOutpostSales: defineAction({
+    description:
+      "Maker sales view (§6): gross totals for today / this week / this month over non-cancelled orders, refunded totals, and per-product unit counts. A simple totals screen — Stripe's dashboard stays the financial record once checkout is live.",
+    request: z.object({}),
+    response: z.object({
+      todayCents: z.number(),
+      weekCents: z.number(),
+      monthCents: z.number(),
+      refundedCents: z.number(),
+      orderCount: z.number(),
+      perProduct: z.array(
+        z.object({ productId: z.string(), title: z.string(), units: z.number(), grossCents: z.number() }),
+      ),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("The sales view is for Outpost admins only.");
+      }
+      const rows = await db.select().from(schema.shopOrders);
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const startOfWeek = new Date(startOfDay);
+      startOfWeek.setDate(startOfWeek.getDate() - 6);
+      const startOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), 1);
+      let today = 0;
+      let week = 0;
+      let month = 0;
+      let refunded = 0;
+      let count = 0;
+      for (const o of rows) {
+        if (o.status === "cancelled") continue;
+        if (o.status === "refunded") {
+          refunded += o.totalCents;
+          continue;
+        }
+        count++;
+        if (o.createdAt >= startOfDay) today += o.totalCents;
+        if (o.createdAt >= startOfWeek) week += o.totalCents;
+        if (o.createdAt >= startOfMonth) month += o.totalCents;
+      }
+      const items = await db.select().from(schema.shopOrderItems);
+      const byProduct = new Map<string, { title: string; units: number; grossCents: number }>();
+      const liveOrderIds = new Set(rows.filter((o) => o.status !== "cancelled").map((o) => o.id));
+      for (const item of items) {
+        if (!liveOrderIds.has(item.orderId)) continue;
+        const cur = byProduct.get(item.productId) ?? {
+          title: item.productTitle,
+          units: 0,
+          grossCents: 0,
+        };
+        cur.units += item.qty;
+        cur.grossCents += item.qty * item.unitPriceCents;
+        byProduct.set(item.productId, cur);
+      }
+      return {
+        todayCents: today,
+        weekCents: week,
+        monthCents: month,
+        refundedCents: refunded,
+        orderCount: count,
+        perProduct: [...byProduct.entries()].map(([productId, v]) => ({
+          productId,
+          title: v.title,
+          units: v.units,
+          grossCents: v.grossCents,
+        })),
+      };
+    },
+  }),
+
+  getOutpostAdmins: defineAction({
+    description:
+      "Admin management: the current Outpost admin profile ids and every profile (id + name) so an admin can designate a maker (§6). Admin-only.",
+    request: z.object({}),
+    response: z.object({
+      adminIds: z.array(z.number()),
+      profiles: z.array(z.object({ id: z.number(), name: z.string() })),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("Admin management is for Outpost admins only.");
+      }
+      const profiles = await db.select().from(schema.profiles).orderBy(asc(schema.profiles.id));
+      return {
+        adminIds: await outpostAdminIds(ctx),
+        profiles: profiles.map((p) => ({
+          id: p.id,
+          name: [p.rank, p.displayName].filter(Boolean).join(" ") || `Profile ${p.id}`,
+        })),
+      };
+    },
+  }),
+
+  setOutpostAdmin: defineAction({
+    description:
+      "Grants or revokes Outpost admin for a profile (designating a maker, §6). Admin-only, and the last admin can never be revoked — the shop must always have a maker.",
+    request: z.object({
+      profileId: z.number().int().positive(),
+      admin: z.boolean(),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const me = await currentProfileRow(ctx);
+      if (!me || !(await isOutpostAdmin(ctx, me.id))) {
+        throw new Error("Admin management is for Outpost admins only.");
+      }
+      const ids = await outpostAdminIds(ctx);
+      if (args.admin) {
+        if (!ids.includes(args.profileId)) await setOutpostAdminIds(ctx, [...ids, args.profileId]);
+      } else {
+        if (ids.length <= 1 && ids.includes(args.profileId)) {
+          throw new Error("The Outpost always needs at least one admin — grant another maker first.");
+        }
+        await setOutpostAdminIds(ctx, ids.filter((id) => id !== args.profileId));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+
+  /* ------------------------- Creator Portal ------------------------- */
+  // The creator's console (spec:
+  // ~/workspace/battle-book/creator-portal-spec.md, Step 1). Every
+  // action below verifies the creator session on the server via
+  // requireCreator — an absent, expired, revoked, or maker-only
+  // session is refused before any payload is built. The queues are
+  // views over the existing records (shop_orders, feedback,
+  // contributions, the reviewable source tables); nothing here
+  // copies them into parallel portal tables.
+
+  getCreatorSetupStatus: defineAction({
+    description:
+      "Public gate state: whether a creator credential exists yet. Returns no creator name, no counts, nothing about the queues — the gate reveals nothing before authentication (§8).",
+    request: z.object({}),
+    response: z.object({ setupRequired: z.boolean() }),
+    async handler(ctx) {
+      const credential = await loadCreatorCredential(ctx);
+      return { setupRequired: credential === null };
+    },
+  }),
+
+  creatorSetup: defineAction({
+    description:
+      "One-time bootstrap: creates the owner credential (salted PBKDF2 hash of a 12+ character passphrase) bound to the earliest profile, and opens the first creator session. Requires the operator setup key from the deployment environment (env CREATOR_SETUP_KEY or creator-setup-key.txt in the space directory) — there is no default code and setup can never be repeated once a credential exists (§4b).",
+    request: z.object({
+      setupKey: z.string().min(1).max(200),
+      code: z.string().min(CREATOR_MIN_CODE_LENGTH).max(200),
+      deviceLabel: z.string().max(80).default(""),
+    }),
+    response: z.object({ token: z.string() }),
+    privileged: [Privileged.readCreatorSetupKey],
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const existing = await loadCreatorCredential(ctx);
+      if (existing) throw new Error("Creator setup is already complete.");
+      const expected = await readCreatorSetupKey(ctx);
+      if (!expected || args.setupKey.trim() !== expected) {
+        throw new Error("That setup key didn't work.");
+      }
+      const profiles = await db.select().from(schema.profiles).orderBy(asc(schema.profiles.id));
+      const owner = profiles[0];
+      if (!owner) throw new Error("Set up the owner profile in Battle Book first.");
+      const inserted = await db
+        .insert(schema.creatorCredentials)
+        .values({
+          ownerProfileId: owner.id,
+          displayName: profileDisplayName(owner),
+          roleLabel: "Creator",
+          codeHash: await hashCreatorCode(args.code),
+          hashAlgorithm: "pbkdf2",
+          codeChangedAt: new Date(),
+        })
+        .returning({ id: schema.creatorCredentials.id });
+      const credential = await loadCreatorCredential(ctx);
+      if (!credential || !inserted[0]) throw new Error("Creator setup failed.");
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: owner.id,
+        action: "setup_completed",
+        targetType: "credential",
+        targetId: String(credential.id),
+      });
+      const token = await issueCreatorSession(ctx, credential, args.deviceLabel);
+      return { token };
+    },
+  }),
+
+  creatorLogin: defineAction({
+    description:
+      "The code check (§4c/§8): verifies the passphrase against the stored PBKDF2 hash, applies the lockout ladder (5 consecutive failures → 15 minutes, 10 → 1 hour, audited), and on success issues an opaque session token (only its hash is stored). Every failure — wrong code, locked gate — returns the same generic message.",
+    request: z.object({
+      code: z.string().min(1).max(200),
+      deviceKey: z.string().max(120).default(""),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      token: z.string(),
+      message: z.string(),
+      lockedUntil: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const credential = await loadCreatorCredential(ctx);
+      const deviceHash = hashFingerprint(args.deviceKey || "unknown-device");
+      const now = new Date();
+      if (!credential) {
+        await db.insert(schema.creatorLoginAttempts).values({
+          credentialId: null,
+          success: 0,
+          deviceHash,
+        });
+        return { ok: false, token: "", message: CREATOR_GENERIC_LOGIN_ERROR, lockedUntil: null };
+      }
+      if (credential.lockedUntil && credential.lockedUntil.getTime() > now.getTime()) {
+        // Locked: even the correct code is refused, and the response
+        // never confirms whether it would have been right (§8).
+        await db.insert(schema.creatorLoginAttempts).values({
+          credentialId: credential.id,
+          success: 0,
+          deviceHash,
+          lockoutUntil: credential.lockedUntil,
+        });
+        return {
+          ok: false,
+          token: "",
+          message: `${CREATOR_GENERIC_LOGIN_ERROR} The gate is locked — try again after ${credential.lockedUntil.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.`,
+          lockedUntil: credential.lockedUntil.toISOString(),
+        };
+      }
+      const okCode = await verifyCreatorCode(args.code, credential.codeHash);
+      if (okCode) {
+        await db
+          .update(schema.creatorCredentials)
+          .set({ failedAttemptCount: 0, lockedUntil: null, lastLoginAt: now, updatedAt: now })
+          .where(eq(schema.creatorCredentials.id, credential.id));
+        await db.insert(schema.creatorLoginAttempts).values({
+          credentialId: credential.id,
+          success: 1,
+          deviceHash,
+        });
+        await writeCreatorAudit(ctx, {
+          credentialId: credential.id,
+          actorProfileId: credential.ownerProfileId,
+          action: "login_success",
+          targetType: "credential",
+          targetId: String(credential.id),
+        });
+        const token = await issueCreatorSession(ctx, credential, "");
+        return { ok: true, token, message: "", lockedUntil: null };
+      }
+      const failures = credential.failedAttemptCount + 1;
+      const lockMinutes = lockoutMinutesForFailures(failures);
+      const lockedUntil = lockMinutes > 0 ? new Date(now.getTime() + lockMinutes * 60_000) : null;
+      await db
+        .update(schema.creatorCredentials)
+        .set({ failedAttemptCount: failures, lockedUntil, updatedAt: now })
+        .where(eq(schema.creatorCredentials.id, credential.id));
+      await db.insert(schema.creatorLoginAttempts).values({
+        credentialId: credential.id,
+        success: 0,
+        deviceHash,
+        lockoutUntil: lockedUntil,
+      });
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: null,
+        action: "login_failed",
+        targetType: "credential",
+        targetId: String(credential.id),
+        reason: `Consecutive failures: ${failures}`,
+      });
+      if (lockedUntil && failures >= 10) {
+        await writeCreatorAudit(ctx, {
+          credentialId: credential.id,
+          actorProfileId: null,
+          action: "lockout",
+          targetType: "credential",
+          targetId: String(credential.id),
+          reason: `Gate locked for ${lockMinutes} minutes after ${failures} consecutive failures.`,
+        });
+      }
+      return {
+        ok: false,
+        token: "",
+        message: lockedUntil
+          ? `${CREATOR_GENERIC_LOGIN_ERROR} The gate is locked — try again after ${lockedUntil.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.`
+          : CREATOR_GENERIC_LOGIN_ERROR,
+        lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
+      };
+    },
+  }),
+
+  creatorLogout: defineAction({
+    description: "Revokes the current creator session immediately (§4d). Idempotent: an unknown token still returns ok.",
+    request: z.object({ token: creatorTokenArg }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.creatorSessions)
+        .where(eq(schema.creatorSessions.tokenHash, hashSessionToken(args.token)));
+      const session = rows[0];
+      if (session && session.revokedAt === null) {
+        await db
+          .update(schema.creatorSessions)
+          .set({ revokedAt: new Date(), revokeReason: "logout" })
+          .where(eq(schema.creatorSessions.id, session.id));
+        await writeCreatorAudit(ctx, {
+          credentialId: session.credentialId,
+          actorProfileId: null,
+          action: "session_revoked",
+          targetType: "session",
+          targetId: String(session.id),
+          reason: "logout",
+        });
+      }
+      return { ok: true };
+    },
+  }),
+
+  getCreatorSession: defineAction({
+    description:
+      "The signed-in creator's profile summary for the portal header: display name, role label, the owner profile it binds to, and login/code timestamps. Session-gated like every portal read.",
+    request: z.object({ token: creatorTokenArg }),
+    response: z.object({
+      displayName: z.string(),
+      roleLabel: z.string(),
+      ownerProfileId: z.number(),
+      ownerName: z.string(),
+      lastLoginAt: z.string().nullable(),
+      codeChangedAt: z.string(),
+    }),
+    async handler(ctx, args) {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const profiles = await db
+        .select()
+        .from(schema.profiles)
+        .where(eq(schema.profiles.id, credential.ownerProfileId));
+      const owner = profiles[0];
+      return {
+        displayName: credential.displayName,
+        roleLabel: credential.roleLabel,
+        ownerProfileId: credential.ownerProfileId,
+        ownerName: owner ? profileDisplayName(owner) : credential.displayName,
+        lastLoginAt: credential.lastLoginAt ? credential.lastLoginAt.toISOString() : null,
+        codeChangedAt: credential.codeChangedAt.toISOString(),
+      };
+    },
+  }),
+
+  getCreatorDashboard: defineAction({
+    description:
+      "The Creator Dashboard (§5): live queue counts reconciled from the source tables (orders waiting on the maker, open flags with a safety count, new/open complaints with oldest age, new suggestions, pending approvals with oldest age, unread ordinary feedback), today's Outpost snapshot, the active announcement, and the last few audit events. A queue that fails to load never reports as zero — the counts are computed from the same rows the queues list.",
+    request: z.object({ token: creatorTokenArg }),
+    response: z.object({
+      orders: z.object({ needsProof: z.number(), needsShipping: z.number(), open: z.number() }),
+      flags: z.object({ open: z.number(), safety: z.number() }),
+      complaints: z.object({ fresh: z.number(), open: z.number(), oldestDays: z.number() }),
+      suggestions: z.object({ fresh: z.number() }),
+      approvals: z.object({ pending: z.number(), oldestDays: z.number() }),
+      feedback: z.object({ fresh: z.number() }),
+      outpost: z.object({
+        todayCents: z.number(),
+        weekCents: z.number(),
+        monthCents: z.number(),
+        refundedCents: z.number(),
+        orderCount: z.number(),
+        pausedProducts: z.number(),
+      }),
+      announcement: z
+        .object({ id: z.number(), title: z.string(), tone: z.string(), active: z.boolean() })
+        .nullable(),
+      recentActivity: z.array(
+        z.object({
+          id: z.number(),
+          action: z.string(),
+          targetType: z.string(),
+          targetId: z.string(),
+          reason: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const now = new Date();
+      const daysOld = (d: Date) => Math.max(0, Math.floor((now.getTime() - d.getTime()) / 86_400_000));
+
+      const orderRows = await db.select().from(schema.shopOrders);
+      const openOrders = orderRows.filter(
+        (o) => o.status !== "delivered" && o.status !== "cancelled" && o.status !== "refunded",
+      );
+      const needsProof = openOrders.filter(
+        (o) => o.status === "received" || o.status === "proof-changes-requested",
+      ).length;
+      const needsShipping = openOrders.filter((o) => o.status === "in-production").length;
+
+      const feedbackRows = await db.select().from(schema.feedback);
+      const entryFlagsOpen = feedbackRows.filter(
+        (r) => r.type === "flag" && feedbackQueueState(r) !== "decided",
+      ).length;
+      const reportRows = await db
+        .select()
+        .from(schema.moderationReports)
+        .where(eq(schema.moderationReports.status, "open"));
+      const escalatedRows = await db
+        .select()
+        .from(schema.moderationReports)
+        .where(eq(schema.moderationReports.status, "escalated"));
+      const openReports = [...reportRows, ...escalatedRows];
+      const reportedSources = await countReportedSourceRows(ctx);
+      const flagsOpen = entryFlagsOpen + openReports.length + reportedSources;
+      const flagsSafety = openReports.filter((r) => r.reason === "unsafe_or_private_info").length;
+
+      const complaints = feedbackRows.filter((r) => r.type === "complaint");
+      const openComplaints = complaints.filter((r) =>
+        ["new", "in_review", "waiting_on_member"].includes(feedbackQueueState(r)),
+      );
+      const complaintOldest = openComplaints.reduce<Date | null>(
+        (acc, r) => (acc === null || r.createdAt < acc ? r.createdAt : acc),
+        null,
+      );
+      const suggestionsFresh = feedbackRows.filter(
+        (r) => r.type === "suggestion" && feedbackQueueState(r) === "new",
+      ).length;
+      const feedbackFresh = feedbackRows.filter(
+        (r) =>
+          ["working", "broken", "missing", "correction"].includes(r.type) &&
+          feedbackQueueState(r) === "new",
+      ).length;
+
+      const approvalSources = await collectApprovalItems(ctx, "all");
+      const pendingApprovals = approvalSources.items;
+      const approvalOldest = pendingApprovals.reduce<Date | null>(
+        (acc, it) => (acc === null || it.createdAtDate < acc ? it.createdAtDate : acc),
+        null,
+      );
+
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const startOfWeek = new Date(startOfDay);
+      startOfWeek.setDate(startOfWeek.getDate() - 6);
+      const startOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), 1);
+      let today = 0;
+      let week = 0;
+      let month = 0;
+      let refunded = 0;
+      let orderCount = 0;
+      for (const o of orderRows) {
+        if (o.status === "cancelled") continue;
+        if (o.status === "refunded") {
+          refunded += o.totalCents;
+          continue;
+        }
+        orderCount++;
+        if (o.createdAt >= startOfDay) today += o.totalCents;
+        if (o.createdAt >= startOfWeek) week += o.totalCents;
+        if (o.createdAt >= startOfMonth) month += o.totalCents;
+      }
+      const overrides = await db.select().from(schema.shopProductOverrides);
+      const pausedProducts = overrides.filter((o) => o.active === 0).length;
+
+      const announcements = await db
+        .select()
+        .from(schema.creatorAnnouncements)
+        .orderBy(desc(schema.creatorAnnouncements.id))
+        .limit(1);
+      const ann = announcements[0];
+      const activity = await db
+        .select()
+        .from(schema.creatorAuditLog)
+        .orderBy(desc(schema.creatorAuditLog.id))
+        .limit(8);
+
+      return {
+        orders: { needsProof, needsShipping, open: openOrders.length },
+        flags: { open: flagsOpen, safety: flagsSafety },
+        complaints: {
+          fresh: complaints.filter((r) => feedbackQueueState(r) === "new").length,
+          open: openComplaints.length,
+          oldestDays: complaintOldest ? daysOld(complaintOldest) : 0,
+        },
+        suggestions: { fresh: suggestionsFresh },
+        approvals: {
+          pending: pendingApprovals.length,
+          oldestDays: approvalOldest ? daysOld(approvalOldest) : 0,
+        },
+        feedback: { fresh: feedbackFresh },
+        outpost: {
+          todayCents: today,
+          weekCents: week,
+          monthCents: month,
+          refundedCents: refunded,
+          orderCount,
+          pausedProducts,
+        },
+        announcement: ann
+          ? { id: ann.id, title: ann.title, tone: ann.tone, active: ann.active === 1 }
+          : null,
+        recentActivity: activity.map((a) => ({
+          id: a.id,
+          action: a.action,
+          targetType: a.targetType,
+          targetId: a.targetId,
+          reason: a.reason,
+          createdAt: a.createdAt.toISOString(),
+        })),
+      };
+      void credential;
+    },
+  }),
+
+  /* ----- Orders: the Maker Queue in its portal home (§6a) -------- */
+  // Same records, same state machine, same helpers as the in-app
+  // maker queue — the portal surface authorizes by creator session
+  // instead of the member-profile admin list. A creator session is a
+  // superset of the owner's Outpost admin role for order work.
+
+  listCreatorOrders: defineAction({
+    description:
+      "Portal Orders queue: every Outpost order, newest first, optionally filtered by status. Summaries only — shipping addresses are NOT on queue rows (§6a); they load in the order detail.",
+    request: z.object({
+      token: creatorTokenArg,
+      status: z
+        .enum([
+          "all",
+          "received",
+          "proof-pending",
+          "proof-approved",
+          "proof-changes-requested",
+          "in-production",
+          "shipped",
+          "delivered",
+          "cancelled",
+          "refunded",
+        ])
+        .default("all"),
+    }),
+    response: z.object({ orders: z.array(outpostOrderShape) }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.shopOrders)
+        .orderBy(desc(schema.shopOrders.createdAt))
+        .limit(200);
+      const orders: OutpostOrderOut[] = [];
+      for (const row of rows) {
+        if (args.status !== "all" && row.status !== args.status) continue;
+        orders.push(await serializeOutpostOrder(ctx, row, false));
+      }
+      return { orders };
+    },
+  }),
+
+  getCreatorOrder: defineAction({
+    description:
+      "Portal Order Detail: the full order with its shipping address (fulfillment only), internal admin notes, and the order's creator audit history.",
+    request: z.object({ token: creatorTokenArg, orderId: z.string().min(1).max(20) }),
+    response: z.object({
+      order: outpostOrderShape,
+      adminNotes: z.string(),
+      audit: z.array(
+        z.object({ id: z.number(), action: z.string(), reason: z.string(), createdAt: z.string() }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const audit = await db
+        .select()
+        .from(schema.creatorAuditLog)
+        .where(
+          and(
+            eq(schema.creatorAuditLog.targetType, "order"),
+            eq(schema.creatorAuditLog.targetId, order.id),
+          ),
+        )
+        .orderBy(desc(schema.creatorAuditLog.id))
+        .limit(30);
+      return {
+        order: await serializeOutpostOrder(ctx, order, true),
+        adminNotes: order.adminNotes,
+        audit: audit.map((a) => ({
+          id: a.id,
+          action: a.action,
+          reason: a.reason,
+          createdAt: a.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  uploadCreatorProof: defineAction({
+    description:
+      "Portal proof workbench: same behavior as the in-app maker's uploadOutpostProof — creates the next proof version, points the item at it, and moves the order to 'proof-pending'. Nothing custom enters production before member proof approval; the state machine enforces it.",
+    request: z.object({
+      token: creatorTokenArg,
+      orderId: z.string().min(1).max(20),
+      itemId: z.number().int().positive(),
+      imageRefs: z.array(z.string().min(1).max(2_800_000)).min(1).max(2),
+    }),
+    response: z.object({ ok: z.literal(true), proofId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; proofId: number }> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const items = await loadOrderItems(ctx, order.id);
+      const item = items.find((i) => i.id === args.itemId);
+      if (!item) throw new Error("That item isn't on this order.");
+      if (!isCustomKind(item.kind as OutpostProductKind)) {
+        throw new Error("Stock items don't get proofs — only custom items do.");
+      }
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({ status: order.status, next: "proof-pending", ...tctx });
+      if (!check.ok) throw new Error(check.reason);
+      const prior = await db
+        .select()
+        .from(schema.shopProofs)
+        .where(eq(schema.shopProofs.orderItemId, item.id));
+      const version = prior.length + 1;
+      const inserted = await db
+        .insert(schema.shopProofs)
+        .values({
+          orderItemId: item.id,
+          version,
+          imageRefsJson: JSON.stringify(args.imageRefs),
+          state: "pending",
+          createdBy: credential.ownerProfileId,
+        })
+        .returning({ id: schema.shopProofs.id });
+      const proof = inserted[0];
+      if (!proof) throw new Error("uploadCreatorProof: insert returned no rows");
+      await db
+        .update(schema.shopOrderItems)
+        .set({ proofId: proof.id })
+        .where(eq(schema.shopOrderItems.id, item.id));
+      await applyOrderTransition(ctx, order, "proof-pending", "maker");
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "proof_sent",
+        targetType: "order",
+        targetId: order.id,
+        after: { itemId: item.id, proofId: proof.id, version },
+      });
+      ctx.invalidateQueries();
+      return { ok: true, proofId: proof.id };
+    },
+  }),
+
+  advanceCreatorOrder: defineAction({
+    description:
+      "Portal order advance for the non-shipping transitions ('in-production', 'delivered', 'refunded'), through the same state machine as the in-app maker action. Every transition writes the member-visible order event and a creator audit event.",
+    request: z.object({
+      token: creatorTokenArg,
+      orderId: z.string().min(1).max(20),
+      next: z.enum(["in-production", "delivered", "refunded"]),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({ status: order.status, next: args.next, ...tctx });
+      if (!check.ok) throw new Error(check.reason);
+      await applyOrderTransition(
+        ctx,
+        order,
+        args.next,
+        "maker",
+        args.next === "refunded" ? { paymentState: "refunded-full" } : undefined,
+      );
+      if (args.next === "delivered") {
+        await db
+          .update(schema.shopShipments)
+          .set({ deliveredAt: new Date() })
+          .where(eq(schema.shopShipments.orderId, order.id));
+      }
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "order_transition",
+        targetType: "order",
+        targetId: order.id,
+        before: { status: order.status },
+        after: { status: args.next },
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  shipCreatorOrder: defineAction({
+    description:
+      "Marks an in-production order shipped from the portal. Carrier AND tracking number are required — there is no mark-shipped-without-tracking shortcut (§6a) — and the shipment row is written in the same step.",
+    request: z.object({
+      token: creatorTokenArg,
+      orderId: z.string().min(1).max(20),
+      carrier: z.string().min(1).max(40),
+      trackingNumber: z.string().min(1).max(80),
+      providerOrderRef: z.string().max(80).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const order = await loadOrderOrThrow(ctx, args.orderId);
+      const items = await loadOrderItems(ctx, order.id);
+      const route = items[0] ? (OUTPOST_PRODUCT_BY_ID.get(items[0].productId)?.route ?? "maker") : "maker";
+      const tctx = await transitionContext(ctx, order);
+      const check = validateTransition({
+        status: order.status,
+        next: "shipped",
+        ...tctx,
+        carrier: args.carrier,
+        trackingNumber: args.trackingNumber,
+      });
+      if (!check.ok) throw new Error(check.reason);
+      await db.insert(schema.shopShipments).values({
+        orderId: order.id,
+        route,
+        carrier: args.carrier.trim(),
+        trackingNumber: args.trackingNumber.trim(),
+        providerOrderRef: args.providerOrderRef,
+        shippedAt: new Date(),
+      });
+      await applyOrderTransition(ctx, order, "shipped", "maker");
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "order_transition",
+        targetType: "order",
+        targetId: order.id,
+        before: { status: order.status },
+        after: { status: "shipped", carrier: args.carrier.trim() },
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setCreatorProductOverride: defineAction({
+    description:
+      "Portal catalog control: the same price override / pause-resume as the in-app admin action, with the §7a rights gate (a 'licensed' product cannot be activated without a license record reference), plus a creator audit event.",
+    request: z.object({
+      token: creatorTokenArg,
+      productId: z.string().min(1).max(60),
+      priceCents: z.number().int().min(0).max(10_000_00).nullable(),
+      active: z.boolean(),
+      licenseRef: z.string().max(200).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const def = OUTPOST_PRODUCT_BY_ID.get(args.productId);
+      if (!def) throw new Error(`Unknown product "${args.productId}".`);
+      if (args.active && !canActivateProduct(def.rights, args.licenseRef)) {
+        throw new Error(
+          "That product uses licensed marks — it can't be activated without a license record (spec §7a).",
+        );
+      }
+      const rows = await db
+        .select()
+        .from(schema.shopProductOverrides)
+        .where(eq(schema.shopProductOverrides.productId, args.productId));
+      const existing = rows[0];
+      if (existing) {
+        await db
+          .update(schema.shopProductOverrides)
+          .set({ priceCents: args.priceCents, active: args.active ? 1 : 0, updatedAt: new Date() })
+          .where(eq(schema.shopProductOverrides.id, existing.id));
+      } else {
+        await db.insert(schema.shopProductOverrides).values({
+          productId: args.productId,
+          priceCents: args.priceCents,
+          active: args.active ? 1 : 0,
+        });
+      }
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "outpost_setting_changed",
+        targetType: "product",
+        targetId: args.productId,
+        before: existing
+          ? { priceCents: existing.priceCents, active: existing.active === 1 }
+          : { priceCents: null, active: true },
+        after: { priceCents: args.priceCents, active: args.active },
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  getCreatorAdmins: defineAction({
+    description:
+      "Portal maker management: the current Outpost admin profile ids and every profile (id + name). The creator manages delegated makers here; a maker never gains portal access by being one (§6a).",
+    request: z.object({ token: creatorTokenArg }),
+    response: z.object({
+      adminIds: z.array(z.number()),
+      profiles: z.array(z.object({ id: z.number(), name: z.string() })),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const profiles = await db.select().from(schema.profiles).orderBy(asc(schema.profiles.id));
+      return {
+        adminIds: await outpostAdminIds(ctx),
+        profiles: profiles.map((p) => ({ id: p.id, name: profileDisplayName(p) })),
+      };
+    },
+  }),
+
+  setCreatorOutpostAdmin: defineAction({
+    description:
+      "Grants or revokes Outpost admin (a designated maker) from the portal, with the last-admin protection and a creator audit event. Revoking Christian's member-profile admin flag never removes creator ownership — the portal checks the credential's owner binding separately (§6a).",
+    request: z.object({
+      token: creatorTokenArg,
+      profileId: z.number().int().positive(),
+      admin: z.boolean(),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const ids = await outpostAdminIds(ctx);
+      if (args.admin) {
+        if (!ids.includes(args.profileId)) await setOutpostAdminIds(ctx, [...ids, args.profileId]);
+      } else {
+        if (ids.length <= 1 && ids.includes(args.profileId)) {
+          throw new Error("The Outpost always needs at least one admin — grant another maker first.");
+        }
+        await setOutpostAdminIds(ctx, ids.filter((id) => id !== args.profileId));
+      }
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: args.admin ? "admin_granted" : "admin_revoked",
+        targetType: "profile",
+        targetId: String(args.profileId),
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  /* ----- Flags: one moderation queue for reported things (§6b) ---- */
+
+  listCreatorFlags: defineAction({
+    description:
+      "The unified Flags queue: entry flags (feedback rows of type flag, still open), generalized moderation reports (open or escalated), and source rows carrying reported = 1 (requests, whose status a report never changes). Reported items that sit pending in Approvals are counted there, not double-counted here (§6b routing rule); they carry their Reported badge in the Approvals queue.",
+    request: z.object({ token: creatorTokenArg }),
+    response: z.object({
+      flags: z.array(
+        z.object({
+          key: z.string(),
+          source: z.string(),
+          id: z.number(),
+          targetType: z.string(),
+          targetTitle: z.string(),
+          targetBody: z.string(),
+          reporterName: z.string(),
+          reason: z.string(),
+          details: z.string(),
+          priority: z.string(),
+          isPublic: z.boolean(),
+          authorProfileId: z.number().nullable(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const items = await collectFlagItems(ctx);
+      return { flags: items };
+    },
+  }),
+
+  decideCreatorFlag: defineAction({
+    description:
+      "Records the one decision every flag ends in (§6b): dismiss (closes, item stays; optional note to the reporter), remove (the item leaves public view through its source system's rejected/removed mechanism, with a reason; the author gets a stored notice), warn (author gets a stored creator notice with creator-written text; the item stays or is restored), or escalate (stays open, priority raised, audited — not a final decision). No flag action ever edits the reported content silently.",
+    request: z.object({
+      token: creatorTokenArg,
+      source: z.enum([
+        "entry_flag",
+        "moderation_report",
+        "war_story",
+        "wall_tribute",
+        "mentor_listing",
+        "mentor_request",
+        "people_listing",
+        "people_request",
+        "spouse_listing",
+        "spouse_request",
+      ]),
+      id: z.number().int().positive(),
+      decision: z.enum(["dismissed", "removed", "warned", "escalated"]),
+      reason: z.string().max(200).default(""),
+      noteToReporter: z.string().max(1000).default(""),
+      warnText: z.string().max(1000).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const auditBase = {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        targetType: args.source,
+        targetId: String(args.id),
+        reason: args.reason,
+      };
+
+      if (args.source === "entry_flag") {
+        const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+        const row = rows[0];
+        if (!row || row.type !== "flag") throw new Error("That entry flag could not be found.");
+        if (args.decision === "removed" || args.decision === "warned") {
+          throw new Error(
+            "A reference entry has no author to warn and no post to remove — dismiss the flag, or fix the entry and dismiss it with a note.",
+          );
+        }
+        if (args.decision === "escalated") {
+          await db
+            .update(schema.feedback)
+            .set({ priority: "high" })
+            .where(eq(schema.feedback.id, args.id));
+          await writeCreatorAudit(ctx, { ...auditBase, action: "flag_escalated" });
+        } else {
+          await db
+            .update(schema.feedback)
+            .set({
+              queueState: "decided",
+              resolutionNote: args.noteToReporter,
+              resolvedAt: new Date(),
+              resolvedByCredentialId: credential.id,
+            })
+            .where(eq(schema.feedback.id, args.id));
+          if (args.noteToReporter) {
+            await createCreatorNotice(ctx, {
+              recipientProfileId: row.profileId,
+              kind: "flag_outcome",
+              title: "About the entry you flagged",
+              body: args.noteToReporter,
+              relatedType: "reference_entry",
+              relatedId: row.entryId,
+            });
+          }
+          await writeCreatorAudit(ctx, { ...auditBase, action: "flag_dismissed" });
+        }
+        ctx.invalidateQueries();
+        return { ok: true };
+      }
+
+      if (args.source === "moderation_report") {
+        const rows = await db
+          .select()
+          .from(schema.moderationReports)
+          .where(eq(schema.moderationReports.id, args.id));
+        const report = rows[0];
+        if (!report) throw new Error("That report could not be found.");
+        if (args.decision === "escalated") {
+          await db
+            .update(schema.moderationReports)
+            .set({ status: "escalated", updatedAt: new Date() })
+            .where(eq(schema.moderationReports.id, args.id));
+          await writeCreatorAudit(ctx, { ...auditBase, action: "flag_escalated" });
+          ctx.invalidateQueries();
+          return { ok: true };
+        }
+        if (args.decision === "removed") {
+          if (report.targetType === "profile" || report.targetType === "order") {
+            throw new Error("That target has no content to remove — warn the member or dismiss the report.");
+          }
+          await applyFlagRemoval(ctx, report.targetType, report.targetId, args.reason, credential.id);
+        }
+        if (args.decision === "warned") {
+          if (!report.targetProfileId) {
+            throw new Error("This report's target has no member account to warn.");
+          }
+          if (!args.warnText.trim()) throw new Error("A warning needs your words — write what the member should know.");
+          await createCreatorNotice(ctx, {
+            recipientProfileId: report.targetProfileId,
+            kind: "warning",
+            title: "A message from the creator about your content",
+            body: args.warnText.trim(),
+            relatedType: report.targetType,
+            relatedId: report.targetId,
+          });
+        }
+        await db
+          .update(schema.moderationReports)
+          .set({
+            status: args.decision,
+            decisionReason: args.reason,
+            decisionNoteToReporter: args.noteToReporter || null,
+            decidedByCredentialId: credential.id,
+            decidedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.moderationReports.id, args.id));
+        if (args.noteToReporter) {
+          await createCreatorNotice(ctx, {
+            recipientProfileId: report.reporterProfileId,
+            kind: "flag_outcome",
+            title: "About the report you filed",
+            body: args.noteToReporter,
+            relatedType: report.targetType,
+            relatedId: report.targetId,
+          });
+        }
+        if (args.decision === "removed" && report.targetProfileId) {
+          await createCreatorNotice(ctx, {
+            recipientProfileId: report.targetProfileId,
+            kind: "content_removed",
+            title: "Your content was removed",
+            body: args.reason
+              ? `Removed after a report. Reason: ${args.reason}`
+              : "Removed after a report.",
+            relatedType: report.targetType,
+            relatedId: report.targetId,
+          });
+        }
+        await writeCreatorAudit(ctx, {
+          ...auditBase,
+          action:
+            args.decision === "dismissed"
+              ? "flag_dismissed"
+              : args.decision === "removed"
+                ? "flag_removed"
+                : "member_warned",
+        });
+        ctx.invalidateQueries();
+        return { ok: true };
+      }
+
+      // Source rows (stories, tributes, listings, requests) carrying
+      // reported = 1. Decisions ride the source system's own states.
+      const handled = await decideSourceRowFlag(ctx, {
+        source: args.source,
+        id: args.id,
+        decision: args.decision,
+        reason: args.reason,
+        noteToReporter: args.noteToReporter,
+        warnText: args.warnText,
+        credentialId: credential.id,
+      });
+      if (!handled) throw new Error("That reported item could not be found.");
+      await writeCreatorAudit(ctx, {
+        ...auditBase,
+        action:
+          args.decision === "dismissed"
+            ? "flag_dismissed"
+            : args.decision === "removed"
+              ? "flag_removed"
+              : args.decision === "warned"
+                ? "member_warned"
+                : "flag_escalated",
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  /* ----- Complaints: a real case inbox (§6c) ----------------------- */
+
+  listCreatorComplaints: defineAction({
+    description:
+      "The Complaints queue: member complaints (feedback type 'complaint') in one state or all open states, sorted safety/privacy priority first, then oldest waiting — queues rot from the bottom (§5).",
+    request: z.object({
+      token: creatorTokenArg,
+      state: z
+        .enum(["all", "new", "in_review", "waiting_on_member", "resolved", "closed_no_action"])
+        .default("all"),
+    }),
+    response: z.object({
+      complaints: z.array(
+        z.object({
+          id: z.number(),
+          category: z.string(),
+          body: z.string(),
+          submitter: z.string(),
+          submitterProfileId: z.number(),
+          state: z.string(),
+          priority: z.string(),
+          relatedType: z.string(),
+          relatedId: z.string(),
+          resolutionNote: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.feedback)
+        .where(eq(schema.feedback.type, "complaint"))
+        .orderBy(asc(schema.feedback.id))
+        .limit(300);
+      const prioRank = (p: string) => (p === "safety_or_privacy" ? 0 : p === "high" ? 1 : 2);
+      return {
+        complaints: rows
+          .filter((r) => {
+            const s = feedbackQueueState(r);
+            if (args.state === "all") return ["new", "in_review", "waiting_on_member"].includes(s);
+            return s === args.state;
+          })
+          .sort((a, b) => prioRank(a.priority) - prioRank(b.priority) || a.id - b.id)
+          .map((r) => ({
+            id: r.id,
+            category: r.category,
+            body: r.body,
+            submitter: [r.rank, r.displayName].filter(Boolean).join(" ") || "Service Member",
+            submitterProfileId: r.profileId,
+            state: feedbackQueueState(r),
+            priority: r.priority,
+            relatedType: r.relatedType,
+            relatedId: r.relatedId,
+            resolutionNote: r.resolutionNote,
+            createdAt: r.createdAt.toISOString(),
+          })),
+      };
+    },
+  }),
+
+  getCreatorComplaint: defineAction({
+    description:
+      "Complaint Detail: the member's words, the full thread (creator replies, member follow-ups, and internal notes — internal notes exist only on this side of the gate), and the case state.",
+    request: z.object({ token: creatorTokenArg, id: z.number().int().positive() }),
+    response: z.object({
+      complaint: z.object({
+        id: z.number(),
+        category: z.string(),
+        body: z.string(),
+        section: z.string(),
+        submitter: z.string(),
+        submitterProfileId: z.number(),
+        state: z.string(),
+        priority: z.string(),
+        relatedType: z.string(),
+        relatedId: z.string(),
+        resolutionNote: z.string(),
+        createdAt: z.string(),
+      }),
+      responses: z.array(
+        z.object({
+          id: z.number(),
+          authorType: z.string(),
+          body: z.string(),
+          memberVisible: z.boolean(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+      const r = rows[0];
+      if (!r || r.type !== "complaint") throw new Error("That complaint could not be found.");
+      const responses = await db
+        .select()
+        .from(schema.feedbackResponses)
+        .where(eq(schema.feedbackResponses.feedbackId, r.id))
+        .orderBy(asc(schema.feedbackResponses.id));
+      return {
+        complaint: {
+          id: r.id,
+          category: r.category,
+          body: r.body,
+          section: r.section,
+          submitter: [r.rank, r.displayName].filter(Boolean).join(" ") || "Service Member",
+          submitterProfileId: r.profileId,
+          state: feedbackQueueState(r),
+          priority: r.priority,
+          relatedType: r.relatedType,
+          relatedId: r.relatedId,
+          resolutionNote: r.resolutionNote,
+          createdAt: r.createdAt.toISOString(),
+        },
+        responses: responses.map((x) => ({
+          id: x.id,
+          authorType: x.authorType,
+          body: x.body,
+          memberVisible: x.memberVisible === 1,
+          createdAt: x.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  replyCreatorComplaint: defineAction({
+    description:
+      "Sends a creator reply into a complaint thread: a member-visible thread row, a stored creator notice to the submitter (members see creator replies by default — §11.2), and the case moves to 'waiting_on_member'. Audited.",
+    request: z.object({
+      token: creatorTokenArg,
+      id: z.number().int().positive(),
+      body: z.string().trim().min(1).max(2000),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+      const r = rows[0];
+      if (!r || r.type !== "complaint") throw new Error("That complaint could not be found.");
+      await db.insert(schema.feedbackResponses).values({
+        feedbackId: r.id,
+        authorType: "creator",
+        authorCredentialId: credential.id,
+        body: args.body,
+        memberVisible: 1,
+      });
+      const state = feedbackQueueState(r);
+      if (state !== "resolved" && state !== "closed_no_action") {
+        await db
+          .update(schema.feedback)
+          .set({ queueState: "waiting_on_member" })
+          .where(eq(schema.feedback.id, r.id));
+      }
+      await createCreatorNotice(ctx, {
+        recipientProfileId: r.profileId,
+        kind: "complaint_reply",
+        title: "The creator replied to your complaint",
+        body: args.body,
+        relatedType: "complaint",
+        relatedId: String(r.id),
+      });
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "complaint_replied",
+        targetType: "complaint",
+        targetId: String(r.id),
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  noteCreatorComplaint: defineAction({
+    description:
+      "Adds an INTERNAL note to a complaint thread (memberVisible = 0). The member API filters these out on the server — they are never merely hidden in a client.",
+    request: z.object({
+      token: creatorTokenArg,
+      id: z.number().int().positive(),
+      body: z.string().trim().min(1).max(2000),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+      const r = rows[0];
+      if (!r || r.type !== "complaint") throw new Error("That complaint could not be found.");
+      await db.insert(schema.feedbackResponses).values({
+        feedbackId: r.id,
+        authorType: "creator",
+        authorCredentialId: credential.id,
+        body: args.body,
+        memberVisible: 0,
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setCreatorComplaintState: defineAction({
+    description:
+      "Moves a complaint through its canonical states. Resolving or closing can carry a member-visible outcome note, which is stored on the case and sent to the member as a stored notice; closing with no action requires that note as its reason (§6c). Audited.",
+    request: z.object({
+      token: creatorTokenArg,
+      id: z.number().int().positive(),
+      state: z.enum(["in_review", "waiting_on_member", "resolved", "closed_no_action"]),
+      resolutionNote: z.string().max(1000).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+      const r = rows[0];
+      if (!r || r.type !== "complaint") throw new Error("That complaint could not be found.");
+      if (args.state === "closed_no_action" && !args.resolutionNote.trim()) {
+        throw new Error("Closing with no action needs a reason — write the outcome note first.");
+      }
+      const terminal = args.state === "resolved" || args.state === "closed_no_action";
+      await db
+        .update(schema.feedback)
+        .set({
+          queueState: args.state,
+          resolutionNote: args.resolutionNote || r.resolutionNote,
+          resolvedAt: terminal ? new Date() : r.resolvedAt,
+          resolvedByCredentialId: terminal ? credential.id : r.resolvedByCredentialId,
+        })
+        .where(eq(schema.feedback.id, r.id));
+      if (terminal && args.resolutionNote.trim()) {
+        await createCreatorNotice(ctx, {
+          recipientProfileId: r.profileId,
+          kind: "complaint_status",
+          title:
+            args.state === "resolved" ? "Your complaint was resolved" : "Your complaint was closed",
+          body: args.resolutionNote.trim(),
+          relatedType: "complaint",
+          relatedId: String(r.id),
+        });
+      }
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "complaint_state_changed",
+        targetType: "complaint",
+        targetId: String(r.id),
+        before: { state: feedbackQueueState(r) },
+        after: { state: args.state },
+        reason: args.resolutionNote,
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setCreatorComplaintPriority: defineAction({
+    description: "Adjusts a complaint's priority (normal / high / safety_or_privacy). Safety/privacy complaints sort above all ordinary queue work.",
+    request: z.object({
+      token: creatorTokenArg,
+      id: z.number().int().positive(),
+      priority: z.enum(["normal", "high", "safety_or_privacy"]),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.feedback)
+        .set({ priority: args.priority })
+        .where(eq(schema.feedback.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  /* ----- Suggestions + ordinary feedback (§6d, §7) ----------------- */
+
+  listCreatorSuggestions: defineAction({
+    description:
+      "The Suggestions queue plus its sibling list (§7): feedback submissions of one kind — suggestions in a lifecycle state, or ordinary feedback (working/broken/missing/correction) — with submitter snapshots and states.",
+    request: z.object({
+      token: creatorTokenArg,
+      kind: z.enum(["suggestion", "ordinary"]).default("suggestion"),
+      state: z.string().max(30).default("all"),
+    }),
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.number(),
+          type: z.string(),
+          category: z.string(),
+          section: z.string(),
+          body: z.string(),
+          submitter: z.string(),
+          submitterProfileId: z.number(),
+          state: z.string(),
+          resolutionNote: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.feedback)
+        .orderBy(asc(schema.feedback.id))
+        .limit(300);
+      const wanted =
+        args.kind === "suggestion"
+          ? rows.filter((r) => r.type === "suggestion")
+          : rows.filter((r) => ["working", "broken", "missing", "correction"].includes(r.type));
+      return {
+        items: wanted
+          .filter((r) => args.state === "all" || feedbackQueueState(r) === args.state)
+          .map((r) => ({
+            id: r.id,
+            type: r.type,
+            category: r.category,
+            section: r.section,
+            body: r.body,
+            submitter: [r.rank, r.displayName].filter(Boolean).join(" ") || "Service Member",
+            submitterProfileId: r.profileId,
+            state: feedbackQueueState(r),
+            resolutionNote: r.resolutionNote,
+            createdAt: r.createdAt.toISOString(),
+          })),
+      };
+    },
+  }),
+
+  setCreatorSuggestionState: defineAction({
+    description:
+      "Moves a suggestion through its public lifecycle (planned / done / declined; 'new' reopens). Declining requires a short reason so it never reads as 'ignored' (§6d). The submitter is automatically notified with the creator's note (§11.3 default). Audited.",
+    request: z.object({
+      token: creatorTokenArg,
+      id: z.number().int().positive(),
+      state: z.enum(["new", "planned", "done", "declined"]),
+      note: z.string().max(1000).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+      const r = rows[0];
+      if (!r || r.type !== "suggestion") throw new Error("That suggestion could not be found.");
+      if (args.state === "declined" && !args.note.trim()) {
+        throw new Error("Declining needs a short reason — a declined suggestion should never read as ignored.");
+      }
+      const terminal = args.state === "done" || args.state === "declined";
+      await db
+        .update(schema.feedback)
+        .set({
+          queueState: args.state,
+          resolutionNote: args.note || r.resolutionNote,
+          resolvedAt: terminal ? new Date() : r.resolvedAt,
+          resolvedByCredentialId: terminal ? credential.id : r.resolvedByCredentialId,
+        })
+        .where(eq(schema.feedback.id, r.id));
+      if (args.state !== "new") {
+        const label =
+          args.state === "planned" ? "Planned" : args.state === "done" ? "Done" : "Declined";
+        await createCreatorNotice(ctx, {
+          recipientProfileId: r.profileId,
+          kind: "suggestion_update",
+          title: `Your suggestion: ${label}`,
+          body:
+            args.note.trim() ||
+            (args.state === "planned"
+              ? "The creator plans to build this."
+              : args.state === "done"
+                ? "This shipped — look for it in What Changed."
+                : "The creator isn't building this one."),
+          relatedType: "suggestion",
+          relatedId: String(r.id),
+        });
+      }
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "suggestion_state_changed",
+        targetType: "suggestion",
+        targetId: String(r.id),
+        before: { state: feedbackQueueState(r) },
+        after: { state: args.state },
+        reason: args.note,
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setCreatorFeedbackState: defineAction({
+    description: "Triages ordinary feedback: new → read → closed. The ordinary types keep a creator home on the dashboard's Feedback count (§7) without becoming a sixth queue.",
+    request: z.object({
+      token: creatorTokenArg,
+      id: z.number().int().positive(),
+      state: z.enum(["new", "read", "closed"]),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.feedback)
+        .set({ queueState: args.state })
+        .where(eq(schema.feedback.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  reclassifyCreatorFeedback: defineAction({
+    description:
+      "Moves a submission between feedback kinds at triage (a 'missing' that is really an idea becomes a suggestion; a misfilled suggestion becomes a complaint or correction). The original submission is preserved; only its type and queue state change, and the move is audited (§6d).",
+    request: z.object({
+      token: creatorTokenArg,
+      id: z.number().int().positive(),
+      toType: z.enum(["working", "broken", "missing", "correction", "complaint", "suggestion"]),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+      const r = rows[0];
+      if (!r) throw new Error("That submission could not be found.");
+      await db
+        .update(schema.feedback)
+        .set({ type: args.toType, queueState: "new" })
+        .where(eq(schema.feedback.id, args.id));
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "feedback_reclassified",
+        targetType: "feedback",
+        targetId: String(r.id),
+        before: { type: r.type },
+        after: { type: args.toType },
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  /* ----- Approvals: new information waits here (§6e) --------------- */
+
+  listCreatorApprovals: defineAction({
+    description:
+      "The unified Approvals inbox: pending items across contributions and every existing pending-review source, oldest first, each with its destination and a Reported badge when a report is attached. Pending items are invisible on member surfaces except to their submitter — this list is the only full view.",
+    request: z.object({
+      token: creatorTokenArg,
+      source: z
+        .enum(["all", "contribution", "war_story", "wall_tribute", "mentor_listing", "people_listing", "spouse_listing"])
+        .default("all"),
+    }),
+    response: z.object({
+      items: z.array(
+        z.object({
+          key: z.string(),
+          source: z.string(),
+          id: z.number(),
+          title: z.string(),
+          body: z.string(),
+          submitter: z.string(),
+          destination: z.string(),
+          reported: z.boolean(),
+          kind: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const { items } = await collectApprovalItems(ctx, args.source);
+      return {
+        items: items.map((it) => ({
+          key: it.key,
+          source: it.source,
+          id: it.id,
+          title: it.title,
+          body: it.body,
+          submitter: it.submitter,
+          destination: it.destination,
+          reported: it.reported,
+          kind: it.kind,
+          createdAt: it.createdAtDate.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  getCreatorApproval: defineAction({
+    description:
+      "Approval Detail: the submission as it will appear if approved, its destination and submitter, and — for contributions — the preserved original next to the current text when a creator edit exists, so original-vs-edited is always comparable (§6e).",
+    request: z.object({
+      token: creatorTokenArg,
+      source: z.enum(["contribution", "war_story", "wall_tribute", "mentor_listing", "people_listing", "spouse_listing"]),
+      id: z.number().int().positive(),
+    }),
+    response: z.object({
+      item: z.object({
+        key: z.string(),
+        source: z.string(),
+        id: z.number(),
+        title: z.string(),
+        body: z.string(),
+        sourceUrl: z.string(),
+        submitter: z.string(),
+        destination: z.string(),
+        reported: z.boolean(),
+        kind: z.string(),
+        status: z.string(),
+        originalTitle: z.string(),
+        originalBody: z.string(),
+        originalSourceUrl: z.string(),
+        reviewReason: z.string(),
+        createdAt: z.string(),
+      }),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      if (args.source === "contribution") {
+        const rows = await db
+          .select()
+          .from(schema.contributions)
+          .where(eq(schema.contributions.id, args.id));
+        const r = rows[0];
+        if (!r) throw new Error("That contribution could not be found.");
+        return {
+          item: {
+            key: `contribution:${r.id}`,
+            source: "contribution",
+            id: r.id,
+            title: r.title,
+            body: r.body,
+            sourceUrl: r.sourceUrl,
+            submitter:
+              [r.submitterRank, r.submitterDisplayName].filter(Boolean).join(" ") || "Service Member",
+            destination: `${r.targetType === "mos" ? "MOS entry" : "Guide"}: ${r.targetId}`,
+            reported: false,
+            kind: r.kind,
+            status: r.status,
+            originalTitle: r.submittedTitle,
+            originalBody: r.submittedBody,
+            originalSourceUrl: r.submittedSourceUrl,
+            reviewReason: r.reviewReason,
+            createdAt: r.createdAt.toISOString(),
+          },
+        };
+      }
+      const { items } = await collectApprovalItems(ctx, args.source);
+      const found = items.find((it) => it.id === args.id);
+      if (!found) throw new Error("That submission could not be found.");
+      return {
+        item: {
+          key: found.key,
+          source: found.source,
+          id: found.id,
+          title: found.title,
+          body: found.body,
+          sourceUrl: "",
+          submitter: found.submitter,
+          destination: found.destination,
+          reported: found.reported,
+          kind: found.kind,
+          status: "pending",
+          originalTitle: "",
+          originalBody: "",
+          originalSourceUrl: "",
+          reviewReason: found.reviewNote,
+          createdAt: found.createdAtDate.toISOString(),
+        },
+      };
+    },
+  }),
+
+  decideCreatorApproval: defineAction({
+    description:
+      "The approval decision (§6e): approve publishes through the source system's own approved state (no shadow publication); edit-and-approve fixes wording first — contributions preserve the member's original in submitted_* fields, and stories/tributes are refused (they are returned for edit, never silently rewritten); return and reject both require a reason. Every decision records the deciding credential and writes an audit event.",
+    request: z.object({
+      token: creatorTokenArg,
+      source: z.enum(["contribution", "war_story", "wall_tribute", "mentor_listing", "people_listing", "spouse_listing"]),
+      id: z.number().int().positive(),
+      decision: z.enum(["approve", "edit_approve", "return", "reject"]),
+      reason: z.string().max(1000).default(""),
+      editedTitle: z.string().max(300).default(""),
+      editedBody: z.string().max(6000).default(""),
+      editedSourceUrl: z.string().max(500).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      if ((args.decision === "return" || args.decision === "reject") && !args.reason.trim()) {
+        throw new Error("Returning or rejecting needs a reason the member can read.");
+      }
+      if (args.decision === "edit_approve" && (args.source === "war_story" || args.source === "wall_tribute")) {
+        throw new Error(
+          "Stories and tributes are a member's own words — return them for edit instead of rewriting them.",
+        );
+      }
+      const now = new Date();
+      const auditBase = {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        targetType: args.source,
+        targetId: String(args.id),
+        reason: args.reason,
+      };
+
+      if (args.source === "contribution") {
+        const rows = await db
+          .select()
+          .from(schema.contributions)
+          .where(eq(schema.contributions.id, args.id));
+        const r = rows[0];
+        if (!r) throw new Error("That contribution could not be found.");
+        if (args.decision === "approve" || args.decision === "edit_approve") {
+          const patch: Partial<typeof schema.contributions.$inferInsert> = {
+            status: "approved",
+            reviewedAt: now,
+            reviewedByCredentialId: credential.id,
+            reviewReason: args.reason,
+          };
+          if (args.decision === "edit_approve") {
+            patch.submittedTitle = r.submittedTitle || r.title;
+            patch.submittedBody = r.submittedBody || r.body;
+            patch.submittedSourceUrl = r.submittedSourceUrl || r.sourceUrl;
+            if (args.editedTitle.trim()) patch.title = args.editedTitle.trim();
+            if (args.editedBody.trim()) patch.body = args.editedBody.trim();
+            patch.sourceUrl = args.editedSourceUrl;
+          }
+          await db.update(schema.contributions).set(patch).where(eq(schema.contributions.id, r.id));
+          await writeCreatorAudit(ctx, {
+            ...auditBase,
+            action: args.decision === "edit_approve" ? "contribution_edited_approved" : "contribution_approved",
+            before: { title: r.title, body: r.body, sourceUrl: r.sourceUrl },
+            after: { title: patch.title ?? r.title, status: "approved" },
+          });
+        } else {
+          await db
+            .update(schema.contributions)
+            .set({
+              status: args.decision === "return" ? "returned" : "rejected",
+              reviewReason: args.reason,
+              reviewedAt: now,
+              reviewedByCredentialId: credential.id,
+            })
+            .where(eq(schema.contributions.id, r.id));
+          await writeCreatorAudit(ctx, {
+            ...auditBase,
+            action: args.decision === "return" ? "contribution_returned" : "contribution_rejected",
+          });
+        }
+        ctx.invalidateQueries();
+        return { ok: true };
+      }
+
+      // The five source tables share the pending → approved /
+      // returned / rejected shape (status or reviewStatus).
+      const statusValue =
+        args.decision === "approve" || args.decision === "edit_approve"
+          ? "approved"
+          : args.decision === "return"
+            ? "returned"
+            : "rejected";
+      const applyTo = async (
+        table:
+          | typeof schema.warStories
+          | typeof schema.wallOfHonor
+          | typeof schema.mentors
+          | typeof schema.peopleListings
+          | typeof schema.spouseListings,
+        statusCol: "status" | "reviewStatus",
+        bodyCol: "body" | "tributeText" | "bio" | "about" | null,
+      ) => {
+        const rows = await db.select().from(table).where(eq(table.id, args.id));
+        const r = rows[0] as Record<string, unknown> | undefined;
+        if (!r) throw new Error("That submission could not be found.");
+        const patch: Record<string, unknown> = {
+          [statusCol]: statusValue,
+          reviewNote: args.decision === "approve" ? "" : args.reason,
+          reported: 0,
+          reviewedAt: now,
+          reviewedByCredentialId: credential.id,
+        };
+        if (args.decision === "edit_approve" && bodyCol && args.editedBody.trim()) {
+          patch[bodyCol] = args.editedBody.trim();
+        }
+        await db
+          .update(table)
+          .set(patch as never)
+          .where(eq(table.id, args.id));
+      };
+      if (args.source === "war_story") await applyTo(schema.warStories, "status", "body");
+      else if (args.source === "wall_tribute") await applyTo(schema.wallOfHonor, "status", "tributeText");
+      else if (args.source === "mentor_listing") await applyTo(schema.mentors, "status", "bio");
+      else if (args.source === "people_listing") await applyTo(schema.peopleListings, "reviewStatus", "about");
+      else await applyTo(schema.spouseListings, "reviewStatus", "about");
+      await writeCreatorAudit(ctx, {
+        ...auditBase,
+        action:
+          args.decision === "approve"
+            ? "content_approved"
+            : args.decision === "edit_approve"
+              ? "content_edited_approved"
+              : args.decision === "return"
+                ? "content_returned"
+                : "content_rejected",
+        after: { status: statusValue },
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  /* ----- Controls, Activity, Security (§5 screens 12–14) ----------- */
+
+  getCreatorControls: defineAction({
+    description:
+      "Controls screen data: the creator profile fields, the current announcement (one active in Step 1), and the portal's non-secret settings.",
+    request: z.object({ token: creatorTokenArg }),
+    response: z.object({
+      displayName: z.string(),
+      roleLabel: z.string(),
+      announcement: z
+        .object({
+          id: z.number(),
+          title: z.string(),
+          body: z.string(),
+          tone: z.string(),
+          active: z.boolean(),
+        })
+        .nullable(),
+    }),
+    async handler(ctx, args) {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const announcements = await db
+        .select()
+        .from(schema.creatorAnnouncements)
+        .orderBy(desc(schema.creatorAnnouncements.id))
+        .limit(1);
+      const ann = announcements[0];
+      return {
+        displayName: credential.displayName,
+        roleLabel: credential.roleLabel,
+        announcement: ann
+          ? { id: ann.id, title: ann.title, body: ann.body, tone: ann.tone, active: ann.active === 1 }
+          : null,
+      };
+    },
+  }),
+
+  updateCreatorProfile: defineAction({
+    description: "Updates the creator profile's display fields (name and role label shown in the portal header). Audited.",
+    request: z.object({
+      token: creatorTokenArg,
+      displayName: z.string().trim().min(1).max(80),
+      roleLabel: z.string().trim().min(1).max(40),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.creatorCredentials)
+        .set({ displayName: args.displayName, roleLabel: args.roleLabel, updatedAt: new Date() })
+        .where(eq(schema.creatorCredentials.id, credential.id));
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "creator_profile_updated",
+        targetType: "credential",
+        targetId: String(credential.id),
+        before: { displayName: credential.displayName, roleLabel: credential.roleLabel },
+        after: { displayName: args.displayName, roleLabel: args.roleLabel },
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setCreatorAnnouncement: defineAction({
+    description:
+      "Creates or replaces the creator announcement. One active announcement in Step 1: activating deactivates any other. An active announcement renders as a dismissible banner in the member app. Audited.",
+    request: z.object({
+      token: creatorTokenArg,
+      title: z.string().trim().min(1).max(120),
+      body: z.string().max(500).default(""),
+      tone: z.enum(["info", "important", "urgent"]).default("info"),
+      active: z.boolean(),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      if (args.active) {
+        await db.update(schema.creatorAnnouncements).set({ active: 0, updatedAt: new Date() });
+      }
+      const existing = await db
+        .select()
+        .from(schema.creatorAnnouncements)
+        .orderBy(desc(schema.creatorAnnouncements.id))
+        .limit(1);
+      const row = existing[0];
+      if (row) {
+        await db
+          .update(schema.creatorAnnouncements)
+          .set({
+            title: args.title,
+            body: args.body,
+            tone: args.tone,
+            active: args.active ? 1 : 0,
+            createdByCredentialId: credential.id,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.creatorAnnouncements.id, row.id));
+      } else {
+        await db.insert(schema.creatorAnnouncements).values({
+          title: args.title,
+          body: args.body,
+          tone: args.tone,
+          active: args.active ? 1 : 0,
+          createdByCredentialId: credential.id,
+        });
+      }
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "announcement_changed",
+        targetType: "announcement",
+        targetId: row ? String(row.id) : "",
+        after: { title: args.title, tone: args.tone, active: args.active },
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  listCreatorActivity: defineAction({
+    description:
+      "The Activity screen: the append-only creator audit log, newest first, optionally filtered by a text query over action/target/reason. Audit rows are never edited or deleted from the portal (§9).",
+    request: z.object({
+      token: creatorTokenArg,
+      query: z.string().max(80).default(""),
+      limit: z.number().int().min(1).max(200).default(60),
+    }),
+    response: z.object({
+      events: z.array(
+        z.object({
+          id: z.number(),
+          action: z.string(),
+          targetType: z.string(),
+          targetId: z.string(),
+          reason: z.string(),
+          beforeJson: z.string(),
+          afterJson: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.creatorAuditLog)
+        .orderBy(desc(schema.creatorAuditLog.id))
+        .limit(300);
+      const q = args.query.trim().toLowerCase();
+      return {
+        events: rows
+          .filter(
+            (r) =>
+              !q ||
+              `${r.action} ${r.targetType} ${r.targetId} ${r.reason}`.toLowerCase().includes(q),
+          )
+          .slice(0, args.limit)
+          .map((r) => ({
+            id: r.id,
+            action: r.action,
+            targetType: r.targetType,
+            targetId: r.targetId,
+            reason: r.reason,
+            beforeJson: r.beforeJson,
+            afterJson: r.afterJson,
+            createdAt: r.createdAt.toISOString(),
+          })),
+      };
+    },
+  }),
+
+  getCreatorSecurity: defineAction({
+    description:
+      "Security screen state: code timestamps, current lockout status, and the active session count. Carries no credential material — the code and token hashes never leave the server.",
+    request: z.object({ token: creatorTokenArg }),
+    response: z.object({
+      codeChangedAt: z.string(),
+      lastLoginAt: z.string().nullable(),
+      lockedUntil: z.string().nullable(),
+      failedAttemptCount: z.number(),
+      activeSessions: z.number(),
+    }),
+    async handler(ctx, args) {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const sessions = await db
+        .select()
+        .from(schema.creatorSessions)
+        .where(eq(schema.creatorSessions.credentialId, credential.id));
+      const now = Date.now();
+      return {
+        codeChangedAt: credential.codeChangedAt.toISOString(),
+        lastLoginAt: credential.lastLoginAt ? credential.lastLoginAt.toISOString() : null,
+        lockedUntil:
+          credential.lockedUntil && credential.lockedUntil.getTime() > now
+            ? credential.lockedUntil.toISOString()
+            : null,
+        failedAttemptCount: credential.failedAttemptCount,
+        activeSessions: sessions.filter(
+          (s) =>
+            s.revokedAt === null &&
+            s.expiresAt.getTime() > now &&
+            s.lastSeenAt.getTime() + CREATOR_SESSION_IDLE_MS > now,
+        ).length,
+      };
+    },
+  }),
+
+  listCreatorSessions: defineAction({
+    description: "Lists the credential's sessions (device label, created/last-seen/expiry, revoked state) for the Security screen. Token hashes are never returned.",
+    request: z.object({ token: creatorTokenArg }),
+    response: z.object({
+      sessions: z.array(
+        z.object({
+          id: z.number(),
+          deviceLabel: z.string(),
+          createdAt: z.string(),
+          lastSeenAt: z.string(),
+          expiresAt: z.string(),
+          revoked: z.boolean(),
+          current: z.boolean(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const { credential, session } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.creatorSessions)
+        .where(eq(schema.creatorSessions.credentialId, credential.id))
+        .orderBy(desc(schema.creatorSessions.id))
+        .limit(30);
+      return {
+        sessions: rows.map((s) => ({
+          id: s.id,
+          deviceLabel: s.deviceLabel || "This device",
+          createdAt: s.createdAt.toISOString(),
+          lastSeenAt: s.lastSeenAt.toISOString(),
+          expiresAt: s.expiresAt.toISOString(),
+          revoked: s.revokedAt !== null,
+          current: s.id === session.id,
+        })),
+      };
+    },
+  }),
+
+  revokeCreatorSession: defineAction({
+    description: "Revokes one creator session from the Security screen. Revoking the current session signs this device out. Audited.",
+    request: z.object({ token: creatorTokenArg, sessionId: z.number().int().positive() }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.creatorSessions)
+        .where(eq(schema.creatorSessions.id, args.sessionId));
+      const s = rows[0];
+      if (!s || s.credentialId !== credential.id) throw new Error("That session could not be found.");
+      if (s.revokedAt === null) {
+        await db
+          .update(schema.creatorSessions)
+          .set({ revokedAt: new Date(), revokeReason: "revoked_from_security" })
+          .where(eq(schema.creatorSessions.id, s.id));
+      }
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "session_revoked",
+        targetType: "session",
+        targetId: String(s.id),
+        reason: "revoked_from_security",
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  logoutCreatorEverywhere: defineAction({
+    description: "Revokes every OTHER creator session; this one stays signed in (§4d). Audited.",
+    request: z.object({ token: creatorTokenArg }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const { credential, session } = await requireCreator(ctx, args.token);
+      await revokeCreatorSessions(ctx, credential.id, "logout_all", session.id);
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "session_revoked",
+        targetType: "credential",
+        targetId: String(credential.id),
+        reason: "logout_all",
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  changeCreatorCode: defineAction({
+    description:
+      "Change code (§4e): requires the current code, replaces the hash atomically (the old code stops working at that moment), revokes every other session, rotates this session's token, and audits the change — never either code.",
+    request: z.object({
+      token: creatorTokenArg,
+      currentCode: z.string().min(1).max(200),
+      newCode: z.string().min(CREATOR_MIN_CODE_LENGTH).max(200),
+    }),
+    response: z.object({ token: z.string() }),
+    async handler(ctx, args) {
+      const { credential, session } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const okCurrent = await verifyCreatorCode(args.currentCode, credential.codeHash);
+      if (!okCurrent) throw new Error("The current code didn't match — nothing changed.");
+      await db
+        .update(schema.creatorCredentials)
+        .set({
+          codeHash: await hashCreatorCode(args.newCode),
+          codeChangedAt: new Date(),
+          failedAttemptCount: 0,
+          lockedUntil: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.creatorCredentials.id, credential.id));
+      await revokeCreatorSessions(ctx, credential.id, "code_changed");
+      const fresh = await loadCreatorCredential(ctx);
+      if (!fresh) throw new Error("The credential could not be reloaded.");
+      const token = await issueCreatorSession(ctx, fresh, session.deviceLabel);
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: credential.ownerProfileId,
+        action: "code_changed",
+        targetType: "credential",
+        targetId: String(credential.id),
+      });
+      ctx.invalidateQueries();
+      return { token };
+    },
+  }),
+
+  searchCreatorWork: defineAction({
+    description:
+      "Portal work search (§5): searches queue titles, member display names, order IDs, product names, target titles, and source IDs across the five queues. It never searches members' private data (Binder, Emergency Card, check-in notes) — only work the creator has an operational reason to open.",
+    request: z.object({ token: creatorTokenArg, query: z.string().trim().min(2).max(80) }),
+    response: z.object({
+      hits: z.array(
+        z.object({ queue: z.string(), key: z.string(), title: z.string(), detail: z.string() }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const q = args.query.toLowerCase();
+      const hits: { queue: string; key: string; title: string; detail: string }[] = [];
+      const orderRows = await db
+        .select()
+        .from(schema.shopOrders)
+        .orderBy(desc(schema.shopOrders.createdAt))
+        .limit(200);
+      for (const o of orderRows) {
+        const items = await loadOrderItems(ctx, o.id);
+        const hay = `${o.id} ${items.map((i) => i.productTitle).join(" ")}`.toLowerCase();
+        if (hay.includes(q)) {
+          hits.push({
+            queue: "orders",
+            key: `order:${o.id}`,
+            title: `Order ${o.id}`,
+            detail: `${o.status} · ${items.length} item${items.length === 1 ? "" : "s"}`,
+          });
+        }
+      }
+      const flags = await collectFlagItems(ctx);
+      for (const f of flags) {
+        if (`${f.targetTitle} ${f.reporterName} ${f.details}`.toLowerCase().includes(q)) {
+          hits.push({ queue: "flags", key: f.key, title: f.targetTitle, detail: `Flag · ${f.source}` });
+        }
+      }
+      const feedbackRows = await db
+        .select()
+        .from(schema.feedback)
+        .orderBy(desc(schema.feedback.id))
+        .limit(300);
+      for (const r of feedbackRows) {
+        const name = [r.rank, r.displayName].filter(Boolean).join(" ");
+        if (!`${r.body} ${name}`.toLowerCase().includes(q)) continue;
+        if (r.type === "complaint") {
+          hits.push({
+            queue: "complaints",
+            key: `complaint:${r.id}`,
+            title: r.body.slice(0, 80),
+            detail: `Complaint · ${name} · ${feedbackQueueState(r)}`,
+          });
+        } else if (r.type === "suggestion") {
+          hits.push({
+            queue: "suggestions",
+            key: `suggestion:${r.id}`,
+            title: r.body.slice(0, 80),
+            detail: `Suggestion · ${name} · ${feedbackQueueState(r)}`,
+          });
+        }
+      }
+      const { items } = await collectApprovalItems(ctx, "all");
+      for (const it of items) {
+        if (`${it.title} ${it.submitter} ${it.destination}`.toLowerCase().includes(q)) {
+          hits.push({
+            queue: "approvals",
+            key: it.key,
+            title: it.title,
+            detail: `Approval · ${it.destination}`,
+          });
+        }
+      }
+      return { hits: hits.slice(0, 40) };
+    },
+  }),
+
+  /* ----- Member-side portal plumbing (§7) -------------------------- */
+
+  reportTarget: defineAction({
+    description:
+      "Generalized member report (§7): files a moderation report on a target that has no report store of its own — a member profile, a published contribution, or another published item. Lands in the portal's Flags queue as a moderation_reports row. The reporter is the signed-in profile, snapshotted like feedback.",
+    request: z.object({
+      targetType: z.enum([
+        "reference_entry",
+        "contribution",
+        "war_story",
+        "wall_tribute",
+        "mentor_listing",
+        "mentor_request",
+        "people_listing",
+        "people_request",
+        "spouse_listing",
+        "spouse_request",
+        "profile",
+        "order",
+        "other",
+      ]),
+      targetId: z.string().min(1).max(120),
+      targetProfileId: z.number().int().positive().nullable().default(null),
+      reason: z.enum([
+        "spam",
+        "harassment",
+        "unsafe_or_private_info",
+        "wrong_information",
+        "impersonation",
+        "offensive_content",
+        "other",
+      ]),
+      details: z.string().trim().max(1000).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first, then file a report.");
+      const inserted = await db
+        .insert(schema.moderationReports)
+        .values({
+          targetType: args.targetType,
+          targetId: args.targetId,
+          targetProfileId: args.targetProfileId,
+          reporterProfileId: me.id,
+          reporterDisplayName: profileDisplayName(me),
+          reason: args.reason,
+          details: args.details,
+          status: "open",
+        })
+        .returning({ id: schema.moderationReports.id });
+      const row = inserted[0];
+      if (!row) throw new Error("reportTarget: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  getMyFeedback: defineAction({
+    description:
+      "My Feedback (§7): the signed-in profile's OWN submissions — every type, with queue state, the creator's outcome note, and the member-visible thread. Other members' submissions are never returned, and internal creator notes (memberVisible = 0) are filtered out here on the server, not hidden in the client.",
+    request: z.object({}),
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.number(),
+          type: z.string(),
+          section: z.string(),
+          entryId: z.string(),
+          category: z.string(),
+          body: z.string(),
+          state: z.string(),
+          resolutionNote: z.string(),
+          createdAt: z.string(),
+          responses: z.array(
+            z.object({
+              id: z.number(),
+              authorType: z.string(),
+              body: z.string(),
+              createdAt: z.string(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) return { items: [] };
+      const rows = await db
+        .select()
+        .from(schema.feedback)
+        .where(eq(schema.feedback.profileId, me.id))
+        .orderBy(desc(schema.feedback.id))
+        .limit(100);
+      const items = [];
+      for (const r of rows) {
+        const responses = await db
+          .select()
+          .from(schema.feedbackResponses)
+          .where(eq(schema.feedbackResponses.feedbackId, r.id))
+          .orderBy(asc(schema.feedbackResponses.id));
+        items.push({
+          id: r.id,
+          type: r.type,
+          section: r.section,
+          entryId: r.entryId,
+          category: r.category,
+          body: r.body,
+          state: feedbackQueueState(r),
+          resolutionNote: r.resolutionNote,
+          createdAt: r.createdAt.toISOString(),
+          responses: responses
+            .filter((x) => x.memberVisible === 1)
+            .map((x) => ({
+              id: x.id,
+              authorType: x.authorType,
+              body: x.body,
+              createdAt: x.createdAt.toISOString(),
+            })),
+        });
+      }
+      return { items };
+    },
+  }),
+
+  replyToMyFeedback: defineAction({
+    description:
+      "A member's follow-up reply in their own feedback thread (complaints especially). Only the submitting profile can reply, and only on its own submission; a complaint waiting on the member moves back to 'in_review' so the creator sees the ball is theirs again.",
+    request: z.object({
+      id: z.number().int().positive(),
+      body: z.string().trim().min(1).max(2000),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first.");
+      const rows = await db.select().from(schema.feedback).where(eq(schema.feedback.id, args.id));
+      const r = rows[0];
+      if (!r) throw new Error("That submission could not be found.");
+      if (r.profileId !== me.id) throw new Error("You can only reply on your own submissions.");
+      await db.insert(schema.feedbackResponses).values({
+        feedbackId: r.id,
+        authorType: "member",
+        authorProfileId: me.id,
+        body: args.body,
+        memberVisible: 1,
+      });
+      if (r.type === "complaint" && feedbackQueueState(r) === "waiting_on_member") {
+        await db
+          .update(schema.feedback)
+          .set({ queueState: "in_review" })
+          .where(eq(schema.feedback.id, r.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  getActiveAnnouncement: defineAction({
+    description:
+      "The member app's announcement banner source: the one active creator announcement inside its window, or none. Announcement dismissal is per profile on the client, keyed to the announcement id.",
+    request: z.object({}),
+    response: z.object({
+      announcement: z
+        .object({ id: z.number(), title: z.string(), body: z.string(), tone: z.string() })
+        .nullable(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const now = new Date();
+      const rows = await db
+        .select()
+        .from(schema.creatorAnnouncements)
+        .where(eq(schema.creatorAnnouncements.active, 1))
+        .orderBy(desc(schema.creatorAnnouncements.id))
+        .limit(1);
+      const ann = rows[0];
+      if (!ann) return { announcement: null };
+      if (ann.startsAt && ann.startsAt > now) return { announcement: null };
+      if (ann.endsAt && ann.endsAt <= now) return { announcement: null };
+      return {
+        announcement: { id: ann.id, title: ann.title, body: ann.body, tone: ann.tone },
+      };
     },
   }),
 } satisfies ActionsModule;

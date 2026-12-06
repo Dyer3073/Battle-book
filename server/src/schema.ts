@@ -106,9 +106,25 @@ export const contributions = sqliteTable("contributions", {
   body: text("body").notNull(),
   kind: text("kind", { enum: ["OFFICIAL", "FIELD_NOTE"] }).notNull(),
   sourceUrl: text("source_url").notNull().default(""),
-  status: text("status", { enum: ["pending", "approved", "rejected"] })
+  status: text("status", { enum: ["pending", "approved", "rejected", "returned"] })
     .notNull()
     .default("pending"),
+  // Creator Portal additions (spec §9): the submitter snapshot, taken
+  // the way feedback snapshots its profile, so the approval detail
+  // reads correctly after profile edits. Null on legacy rows.
+  submitterProfileId: integer("submitter_profile_id"),
+  submitterDisplayName: text("submitter_display_name").notNull().default(""),
+  submitterRank: text("submitter_rank").notNull().default(""),
+  submitterBranch: text("submitter_branch").notNull().default(""),
+  submitterJobCode: text("submitter_job_code").notNull().default(""),
+  // The member's original submission, preserved when edit-and-approve
+  // changes the live title/body/sourceUrl. "" until a creator edits.
+  submittedTitle: text("submitted_title").notNull().default(""),
+  submittedBody: text("submitted_body").notNull().default(""),
+  submittedSourceUrl: text("submitted_source_url").notNull().default(""),
+  // Required on return/reject, optional note on approve.
+  reviewReason: text("review_reason").notNull().default(""),
+  reviewedByCredentialId: integer("reviewed_by_credential_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -283,6 +299,7 @@ export const warStories = sqliteTable("war_stories", {
     .notNull()
     .$defaultFn(() => new Date()),
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
+  reviewedByCredentialId: integer("reviewed_by_credential_id"),
 });
 
 export const weightLogs = sqliteTable("weight_logs", {
@@ -326,6 +343,7 @@ export const wallOfHonor = sqliteTable("wall_of_honor", {
     .notNull()
     .$defaultFn(() => new Date()),
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
+  reviewedByCredentialId: integer("reviewed_by_credential_id"),
 });
 
 // Remembrance candles: one row per candle the member has lit. The app
@@ -376,6 +394,7 @@ export const mentors = sqliteTable("mentors", {
     .notNull()
     .$defaultFn(() => new Date()),
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
+  reviewedByCredentialId: integer("reviewed_by_credential_id"),
 });
 
 // My Service Timeline entries (private, per-profile career keepsake).
@@ -539,8 +558,31 @@ export const feedback = sqliteTable("feedback", {
   branch: text("branch").notNull().default(""),
   mosCode: text("mos_code").notNull().default(""),
   type: text("type", {
-    enum: ["working", "broken", "missing", "correction", "flag"],
+    enum: ["working", "broken", "missing", "correction", "flag", "complaint", "suggestion"],
   }).notNull(),
+  // Creator Portal triage fields (spec §9). queueState carries the
+  // canonical per-type lifecycle: complaints new | in_review |
+  // waiting_on_member | resolved | closed_no_action; suggestions
+  // new | planned | done | declined; ordinary feedback new | read |
+  // closed; entry flags open | decided. "" on legacy rows — readers
+  // treat "" as the type's initial state.
+  queueState: text("queue_state").notNull().default(""),
+  priority: text("priority", {
+    enum: ["normal", "high", "safety_or_privacy"],
+  })
+    .notNull()
+    .default("normal"),
+  // Complaint category (§6c) or suggestion area; "" for ordinary
+  // feedback and entry flags.
+  category: text("category").notNull().default(""),
+  // Optional link to the order, report, content item, or profile the
+  // submission is about.
+  relatedType: text("related_type").notNull().default(""),
+  relatedId: text("related_id").notNull().default(""),
+  // The member-visible outcome note, when the creator writes one.
+  resolutionNote: text("resolution_note").notNull().default(""),
+  resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
+  resolvedByCredentialId: integer("resolved_by_credential_id"),
   // Optional section the feedback is about (an app section name), ""
   // when the member didn't pick one.
   section: text("section").notNull().default(""),
@@ -616,6 +658,7 @@ export const peopleListings = sqliteTable("people_listings", {
     .notNull()
     .$defaultFn(() => new Date()),
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
+  reviewedByCredentialId: integer("reviewed_by_credential_id"),
 });
 
 // Find Your People connection requests. Both sides are real profiles:
@@ -696,6 +739,7 @@ export const spouseListings = sqliteTable("spouse_listings", {
     .notNull()
     .$defaultFn(() => new Date()),
   reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
+  reviewedByCredentialId: integer("reviewed_by_credential_id"),
 });
 
 // Spouse Connect connection requests. Both sides are spouse-track
@@ -1106,6 +1150,372 @@ export const runTrackerStates = sqliteTable("run_tracker_states", {
   profileId: integer("profile_id").notNull(),
   payloadJson: text("payload_json").notNull().default("{}"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// The Outpost (the shop, spec ~/workspace/battle-book/shop-spec.md).
+// Orders are FINANCIAL records (§7c): they live in these dedicated
+// server-side tables — never in per-profile app state — keyed by the
+// order's own OP- id, and they outlive the member's profile (an
+// order's profileId is a record of who ordered, not a foreign key
+// that deletes with the profile). The product catalog itself is
+// static data (server/src/outpostLogic.ts mirrors the client's
+// price table); only admin price/active OVERRIDES are stored, in
+// shop_product_overrides. Money is integer cents everywhere (§8).
+// Checkout is gated OFF at launch (outpostCheckoutEnabled): orders
+// are placed as unpaid requests, paymentState stays "unpaid", and no
+// card data exists anywhere in these tables — when Stripe is wired,
+// stripeCheckoutId / stripePaymentId land on the order row.
+export const shopOrders = sqliteTable("shop_orders", {
+  // The order's public id, OP-XXXXXX, generated server-side from the
+  // unambiguous alphabet (outpostLogic.generateOrderId).
+  id: text("id").primaryKey(),
+  profileId: integer("profile_id").notNull(),
+  status: text("status", {
+    enum: [
+      "received",
+      "proof-pending",
+      "proof-approved",
+      "proof-changes-requested",
+      "in-production",
+      "shipped",
+      "delivered",
+      "cancelled",
+      "refunded",
+    ],
+  })
+    .notNull()
+    .default("received"),
+  subtotalCents: integer("subtotal_cents").notNull().default(0),
+  shippingCents: integer("shipping_cents").notNull().default(0),
+  taxCents: integer("tax_cents").notNull().default(0),
+  totalCents: integer("total_cents").notNull().default(0),
+  paymentState: text("payment_state", {
+    enum: ["unpaid", "paid", "refunded-full", "refunded-partial", "payment_failed"],
+  })
+    .notNull()
+    .default("unpaid"),
+  stripeCheckoutId: text("stripe_checkout_id").notNull().default(""),
+  stripePaymentId: text("stripe_payment_id").notNull().default(""),
+  // Shipping address snapshot at order time (§8): { name, line1,
+  // line2, city, state, zip }. Visible only to the ordering member
+  // and to an admin fulfilling the order — no other read path exists.
+  shippingAddressJson: text("shipping_address_json").notNull().default("{}"),
+  // The member-visible state timeline (§5): a JSON array of
+  // { state, at (ISO), by ("member" | "maker" | "system") }.
+  eventsJson: text("events_json").notNull().default("[]"),
+  // Admin-only notes; never returned to the ordering member.
+  adminNotes: text("admin_notes").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const shopOrderItems = sqliteTable("shop_order_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  orderId: text("order_id").notNull(),
+  productId: text("product_id").notNull(),
+  // Title/kind snapshots at order time, so the order reads correctly
+  // even if the catalog copy changes later.
+  productTitle: text("product_title").notNull().default(""),
+  kind: text("kind").notNull().default("stock"),
+  variantLabel: text("variant_label").notNull().default(""),
+  qty: integer("qty").notNull().default(1),
+  unitPriceCents: integer("unit_price_cents").notNull().default(0),
+  // The member's chosen options, as data (§8 configuration).
+  configurationJson: text("configuration_json").notNull().default("{}"),
+  // The member's design, as data: { mode: "text" | "emblem" |
+  // "upload", lines[], font, ink, arcTop, arcBottom, emblem,
+  // borderColor, note, uploadRefs[] } — uploadRefs are the member's
+  // own artwork files (data URLs), stored with the order, never
+  // public (§2b).
+  designJson: text("design_json").notNull().default("{}"),
+  // The item's current proof (shop_proofs.id), null until the maker
+  // uploads one.
+  proofId: integer("proof_id"),
+});
+
+export const shopProofs = sqliteTable("shop_proofs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  orderItemId: integer("order_item_id").notNull(),
+  // 1-based; a changes-requested proof is followed by version + 1.
+  version: integer("version").notNull().default(1),
+  // The maker's proof renders (data URLs), front/back where the
+  // item has two faces.
+  imageRefsJson: text("image_refs_json").notNull().default("[]"),
+  state: text("state", { enum: ["pending", "approved", "changes-requested"] })
+    .notNull()
+    .default("pending"),
+  // The member's note when requesting changes ("" otherwise).
+  memberNote: text("member_note").notNull().default(""),
+  // The admin/maker profile id that uploaded this proof.
+  createdBy: integer("created_by").notNull().default(0),
+  decidedAt: integer("decided_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const shopShipments = sqliteTable("shop_shipments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  orderId: text("order_id").notNull(),
+  route: text("route").notNull().default("maker"),
+  carrier: text("carrier").notNull(),
+  // Required by the state machine: an order cannot enter "shipped"
+  // without a shipment row carrying carrier + tracking (§5).
+  trackingNumber: text("tracking_number").notNull(),
+  providerOrderRef: text("provider_order_ref").notNull().default(""),
+  shippedAt: integer("shipped_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  deliveredAt: integer("delivered_at", { mode: "timestamp_ms" }),
+});
+
+// Admin overrides on the static catalog: a price override (null =
+// the catalog price stands) and an active flag (a product the maker
+// can't hold the window for gets paused here, §3b — not quietly
+// late). One row per overridden product; no row = catalog defaults.
+export const shopProductOverrides = sqliteTable("shop_product_overrides", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: text("product_id").notNull(),
+  priceCents: integer("price_cents"),
+  active: integer("active").notNull().default(1),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/* ------------------------- Creator Portal --------------------------- */
+// The creator's private console (spec:
+// ~/workspace/battle-book/creator-portal-spec.md). The portal is a
+// surface over the app's existing records — orders stay shop_orders,
+// contributions stay contributions, entry flags stay feedback rows.
+// These tables are only what the portal itself adds: the owner
+// credential and its sessions, generalized moderation reports, the
+// feedback thread store, stored creator-to-member notices,
+// announcements, portal settings, and the append-only audit log.
+// NO table here ever stores a creator code, a session token, or any
+// reversible form of either — hashes only.
+
+// The single owner credential (Step 1). Binds to Christian's existing
+// member profile — there is no second "creator member profile."
+export const creatorCredentials = sqliteTable("creator_credentials", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerProfileId: integer("owner_profile_id").notNull(),
+  displayName: text("display_name").notNull().default(""),
+  roleLabel: text("role_label").notNull().default("Creator"),
+  avatarRef: text("avatar_ref").notNull().default(""),
+  // Salted PBKDF2-HMAC-SHA256 hash of the creator passphrase,
+  // self-describing ("pbkdf2$sha256$iterations$salt$hash"). Never
+  // the code itself. (The column default below predates the KDF
+  // switch and is never relied on — setup writes the algorithm
+  // explicitly; the stored string is authoritative.)
+  codeHash: text("code_hash").notNull(),
+  hashAlgorithm: text("hash_algorithm").notNull().default("scrypt"),
+  codeChangedAt: integer("code_changed_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  lastLoginAt: integer("last_login_at", { mode: "timestamp_ms" }),
+  // Consecutive failed code attempts and the current lockout, per
+  // spec §8: 5 failures → 15 minutes, 10 → 1 hour.
+  failedAttemptCount: integer("failed_attempt_count").notNull().default(0),
+  lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Creator sessions. Only the token's SHA-256 hash is stored; the raw
+// token lives in the browser tab's sessionStorage (the runtime cannot
+// set cookies from actions — spec §4d fallback). Idle expiry 30
+// minutes (lastSeenAt), absolute expiry 12 hours (expiresAt).
+export const creatorSessions = sqliteTable("creator_sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  credentialId: integer("credential_id").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  deviceLabel: text("device_label").notNull().default(""),
+  userAgentHash: text("user_agent_hash").notNull().default(""),
+  ipHash: text("ip_hash").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  revokeReason: text("revoke_reason").notNull().default(""),
+});
+
+// Append-only login attempt log. Never stores the submitted code.
+export const creatorLoginAttempts = sqliteTable("creator_login_attempts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  credentialId: integer("credential_id"),
+  success: integer("success").notNull().default(0),
+  ipHash: text("ip_hash").notNull().default(""),
+  deviceHash: text("device_hash").notNull().default(""),
+  lockoutUntil: integer("lockout_until", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Generalized moderation reports, for targets that do not already
+// have a report store (profiles, published contributions, and any
+// future target). Entry flags remain feedback rows; reported source
+// rows remain in their source tables — the Flags queue is a union
+// view over all three stores, not a migration.
+export const moderationReports = sqliteTable("moderation_reports", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  targetType: text("target_type", {
+    enum: [
+      "reference_entry",
+      "contribution",
+      "war_story",
+      "wall_tribute",
+      "mentor_listing",
+      "mentor_request",
+      "people_listing",
+      "people_request",
+      "spouse_listing",
+      "spouse_request",
+      "profile",
+      "order",
+      "other",
+    ],
+  }).notNull(),
+  targetId: text("target_id").notNull(),
+  targetProfileId: integer("target_profile_id"),
+  reporterProfileId: integer("reporter_profile_id").notNull(),
+  reporterDisplayName: text("reporter_display_name").notNull().default(""),
+  reason: text("reason", {
+    enum: [
+      "spam",
+      "harassment",
+      "unsafe_or_private_info",
+      "wrong_information",
+      "impersonation",
+      "offensive_content",
+      "other",
+    ],
+  }).notNull(),
+  details: text("details").notNull().default(""),
+  status: text("status", {
+    enum: ["open", "dismissed", "removed", "warned", "escalated"],
+  })
+    .notNull()
+    .default("open"),
+  decisionReason: text("decision_reason").notNull().default(""),
+  decisionNoteToReporter: text("decision_note_to_reporter"),
+  decidedByCredentialId: integer("decided_by_credential_id"),
+  decidedAt: integer("decided_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// The complaint / suggestion / ordinary-feedback thread. Internal
+// creator notes are rows with memberVisible = 0; member-facing reads
+// filter them out on the server before serialization.
+export const feedbackResponses = sqliteTable("feedback_responses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  feedbackId: integer("feedback_id").notNull(),
+  authorType: text("author_type", { enum: ["creator", "member", "system"] }).notNull(),
+  authorProfileId: integer("author_profile_id"),
+  authorCredentialId: integer("author_credential_id"),
+  body: text("body").notNull(),
+  memberVisible: integer("member_visible").notNull().default(1),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Stored creator-to-member notices. Member alerts are computed live,
+// so a creator-written message has to be stored to exist tomorrow;
+// these surface through the member Alerts center and the relevant
+// My Feedback / My Orders screens, read state on the row itself.
+export const creatorMemberNotices = sqliteTable("creator_member_notices", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  recipientProfileId: integer("recipient_profile_id").notNull(),
+  kind: text("kind", {
+    enum: [
+      "warning",
+      "content_removed",
+      "complaint_reply",
+      "complaint_status",
+      "suggestion_update",
+      "flag_outcome",
+      "announcement",
+      "order_note",
+    ],
+  }).notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  relatedType: text("related_type").notNull().default(""),
+  relatedId: text("related_id").notNull().default(""),
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Creator announcements. One active announcement in Step 1; it
+// renders as a dismissible member-app banner.
+export const creatorAnnouncements = sqliteTable("creator_announcements", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  tone: text("tone", { enum: ["info", "important", "urgent"] })
+    .notNull()
+    .default("info"),
+  active: integer("active").notNull().default(0),
+  startsAt: integer("starts_at", { mode: "timestamp_ms" }),
+  endsAt: integer("ends_at", { mode: "timestamp_ms" }),
+  createdByCredentialId: integer("created_by_credential_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Non-secret portal preferences only. Secrets and credential
+// material never live here.
+export const creatorSettings = sqliteTable("creator_settings", {
+  key: text("key").primaryKey(),
+  valueJson: text("value_json").notNull().default("{}"),
+  updatedByCredentialId: integer("updated_by_credential_id"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Append-only creator audit log. Records actions and reasons — never
+// codes, session tokens, full shipping addresses, or payment data.
+// Rows are never edited or deleted from the portal UI.
+export const creatorAuditLog = sqliteTable("creator_audit_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  credentialId: integer("credential_id"),
+  actorProfileId: integer("actor_profile_id"),
+  action: text("action").notNull(),
+  targetType: text("target_type").notNull().default(""),
+  targetId: text("target_id").notNull().default(""),
+  beforeJson: text("before_json").notNull().default(""),
+  afterJson: text("after_json").notNull().default(""),
+  reason: text("reason").notNull().default(""),
+  ipHash: text("ip_hash").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
 });

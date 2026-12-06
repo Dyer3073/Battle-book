@@ -23,11 +23,11 @@ import { HubBackButton, HubSearch, HubTileGrid } from "./HubTiles";
 import { FlagBox, SectionHead } from "./NewSections";
 import { anchorSlug } from "./paths";
 import {
-  ALLIED_COUNTRIES,
-  ALLIED_INTRO,
-  ALLIED_STANDING,
-  type AlliedEntry,
-  type AlliedTable,
+ALLIED_COUNTRIES,
+ALLIED_INTRO,
+ALLIED_STANDING,
+type AlliedEntry,
+type AlliedTable,
 } from "./allied";
 
 function entrySearchText(e: AlliedEntry): string {

@@ -13,21 +13,21 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  FLAG_ANNEX_FRAMING,
-  FLAG_COLOR_CODE,
-  FLAG_SIGNALS_NAMED,
-  NOT_DESCRIBED_REGISTER,
-  PANEL_SYSTEM,
-  RANGE_FLAG_FRAMING,
-  RANGE_FLAG_SIGNALS_NAMED,
-  SIGNALS,
-  SIGNALS_SCOPE_NOTE,
-  SIGNAL_FAMILIES,
-  SIGNAL_FRAMING,
-  signalFamilyName,
-  signalSearchText,
-  type SignalEntry,
-  type SignalFamilyKey,
+FLAG_ANNEX_FRAMING,
+FLAG_COLOR_CODE,
+FLAG_SIGNALS_NAMED,
+NOT_DESCRIBED_REGISTER,
+PANEL_SYSTEM,
+RANGE_FLAG_FRAMING,
+RANGE_FLAG_SIGNALS_NAMED,
+SIGNALS,
+SIGNALS_SCOPE_NOTE,
+SIGNAL_FAMILIES,
+SIGNAL_FRAMING,
+signalFamilyName,
+signalSearchText,
+type SignalEntry,
+type SignalFamilyKey,
 } from "./signals";
 import { SignalDiagram } from "./SignalDiagram";
 import { CardTools } from "./binder";

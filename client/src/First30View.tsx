@@ -16,14 +16,14 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import {
-  FIRST30_CHECKLIST_ID,
-  FIRST30_CLOCKS,
-  FIRST30_PHASES,
-  FIRST30_SPONSORSHIP,
-  FIRST30_TASKS,
-  first30TaskVisible,
-  type First30Situation,
-  type First30Task,
+FIRST30_CHECKLIST_ID,
+FIRST30_CLOCKS,
+FIRST30_PHASES,
+FIRST30_SPONSORSHIP,
+FIRST30_TASKS,
+first30TaskVisible,
+type First30Situation,
+type First30Task,
 } from "./first30";
 
 const SIT_KEY = "bb-first30-situation-v1";

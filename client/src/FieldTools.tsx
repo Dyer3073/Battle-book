@@ -8,6 +8,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+
+const FIELDS = actionFields<typeof Actions>();
 import { KnotsTool } from "./KnotsView";
 import { SignalsTool } from "./SignalsView";
 import { FieldRefTool } from "./ClosureViews";
@@ -98,6 +102,7 @@ export function FieldToolsView({
   knotFocus,
   signalFocus,
   closureFocus,
+  toolFocus,
   onDrillKnots,
   onDrillSignals,
 }: {
@@ -110,6 +115,9 @@ export function FieldToolsView({
   /** Global Search / Binder deep link: open the Closure Sweep field
    * reference (Land Navigation / First Aid / Drill) on this entry id. */
   closureFocus?: { id: string; n: number } | null;
+  /** Global Search deep link: open straight onto this tool
+   * (coverage audit P1, Dec 5, 2026). */
+  toolFocus?: { key: string; n: number } | null;
   /** Practice Trainers entry points from the Knots / Signals tools. */
   onDrillKnots?: () => void;
   onDrillSignals?: () => void;
@@ -127,6 +135,9 @@ export function FieldToolsView({
     else if (closureFocus.id.startsWith("F-")) setTool("firstaid");
     else if (closureFocus.id.startsWith("D-")) setTool("drill");
   }, [closureFocus]);
+  useEffect(() => {
+    if (toolFocus) setTool(toolFocus.key as ToolKey);
+  }, [toolFocus]);
   return (
     <div>
       <div className="mb-3">
@@ -678,9 +689,7 @@ function PaceCounterTool() {
           <input
             id="pace-per-100"
             aria-label="Paces per 100 meters"
-            type="number"
-            min={1}
-            max={500}
+            {...FIELDS.saveFieldKit.pacePer100}
             inputMode="numeric"
             value={settingInput}
             onChange={(e) => {
@@ -2341,6 +2350,7 @@ function WatchbillTool({ onPrintWatchbill }: { onPrintWatchbill: (wb: Watchbill)
         <input
           id="wb-title"
           aria-label="Watchbill title"
+          {...FIELDS.createFieldNote.title}
           type="text"
           value={draft.title}
           placeholder="e.g., Quarterdeck watch"
@@ -2806,6 +2816,7 @@ function FieldNotesTool() {
             <input
               id="note-title"
               aria-label="Note title"
+              {...FIELDS.updateFieldNote.title}
               type="text"
               value={draftTitle}
               placeholder="Untitled note"
@@ -2818,6 +2829,7 @@ function FieldNotesTool() {
             <textarea
               id="note-body"
               aria-label="Note text"
+              {...FIELDS.updateFieldNote.body}
               rows={10}
               value={draftBody}
               onChange={(e) => setDraftBody(e.target.value)}

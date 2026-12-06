@@ -62,6 +62,10 @@ export type PackTile = {
   /** When true, the tile renders on member + veteran tracks only
    * (hidden from the spouse track's routed view). */
   memberOnly?: boolean;
+  /** When true, the tile view opens with the EPME4000 study pack
+   * panel (Flashcards.tsx) above its entries — set only on the
+   * Corporals Course Study Library tile. */
+  studyPack?: boolean;
 };
 
 /** One mirrored checklist question (Federal Jobs §3). The checklist

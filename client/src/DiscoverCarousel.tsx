@@ -45,6 +45,7 @@ export function DiscoverCarousel({
   profile,
   onNavigate,
   allowedViews,
+  calm = false,
 }: {
   id: string;
   profile: HouseholdProfileLike;
@@ -52,6 +53,11 @@ export function DiscoverCarousel({
   /** Spouse shell only: the shell's view whitelist — slides are
    * limited to views this shell can open. Absent = every view. */
   allowedViews?: readonly string[];
+  /** Calm Home (Dec 5, 2026), MEMBER HOME ONLY: the same rotation
+   * at a stepped-down visual weight — tighter padding, a smaller
+   * slide title — because Home now leads with Search + Today and
+   * Discover sits lower. The spouse carousel renders as built. */
+  calm?: boolean;
 }) {
   const branches = useMemo(
     () => householdBranches(profile),
@@ -113,7 +119,7 @@ export function DiscoverCarousel({
       id={id}
       aria-label="Discover — explore Battle Book"
       aria-roledescription="carousel"
-      className="mb-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"
+      className={`mb-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] ${calm ? "p-3" : "p-4"}`}
       onMouseEnter={() => setInteracting(true)}
       onMouseLeave={() => setInteracting(false)}
       onFocus={() => setInteracting(true)}
@@ -161,12 +167,12 @@ export function DiscoverCarousel({
             }
             onNavigate(slide.hit);
           }}
-          className="mt-3 block w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface2)] p-4 text-left"
+          className={`${calm ? "mt-2" : "mt-3"} block w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface2)] ${calm ? "p-3" : "p-4"} text-left`}
         >
           <span className="inline-block rounded bg-[var(--surface)] px-2 py-0.5 text-xs font-bold tracking-wide text-[var(--dim)]">
             {slide.hit.section}
           </span>
-          <span className="font-display mt-2 block text-xl font-bold leading-tight text-[var(--text)]">
+          <span className={`font-display mt-2 block ${calm ? "text-lg" : "text-xl"} font-bold leading-tight text-[var(--text)]`}>
             {slide.hit.title}
           </span>
           <span className="mt-1 block text-sm leading-snug text-[var(--dim)]">{slide.teaser}</span>

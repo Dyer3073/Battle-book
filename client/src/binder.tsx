@@ -15,6 +15,10 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiResponse } from "./api";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+
+const FIELDS = actionFields<typeof Actions>();
 import { OfflineQueuedError } from "./offlineCore";
 import { anchorSlug } from "./paths";
 
@@ -218,12 +222,29 @@ export type PinRef = {
   title: string;
 };
 
+/** The pin cap (light reorganization, Dec 5, 2026): a profile's Home
+ * Pinned row holds at most this many pins — card pins and More-tile
+ * destination pins share the one row, so they share the one cap.
+ * Adding past the cap is a no-op in `toggle`; the surfaces that offer
+ * pinning show the plain note (MoreView's note line, the Pinned row's
+ * own limit line) so the cap never reads as a silent failure. */
+export const PIN_LIMIT = 8;
+
+/** Pseudo-section for DESTINATION pins (the More tiles' pin control):
+ * section "destination", itemKey = the target View key, title = the
+ * destination's name. openBinderItem routes it straight to the view;
+ * PinnedRow scopes it by its itemKey (the view it opens). */
+export const DESTINATION_PIN_SECTION = "destination";
+
 type PinsContextValue = {
   pins: PinItem[];
   isPinned: (section: string, itemKey: string) => boolean;
   toggle: (ref: PinRef) => void;
   remove: (section: string, itemKey: string) => void;
   busy: boolean;
+  /** True when the profile is at PIN_LIMIT — pinning surfaces show
+   * the limit note instead of letting a tap silently do nothing. */
+  atLimit: boolean;
 };
 
 const PinsContext = createContext<PinsContextValue | null>(null);
@@ -233,6 +254,24 @@ export function PinsProvider({ children }: { children: ReactNode }) {
   const pinsQ = useQuery({ queryKey: ["homePins"], queryFn: () => api.getHomePins({}) });
   const pins = pinsQ.data?.pins ?? [];
 
+  // Optimistic local application (the ChangelogView pattern): a pin
+  // or unpin reflects on Home the moment it's tapped, whether the
+  // write landed or queued offline — the server row (or the queued
+  // replay) is the durable copy, and the settle-time invalidation
+  // reconciles the ids. A genuine failure rolls the row back to the
+  // pre-tap snapshot, so the pin state flipping back IS the feedback;
+  // an OfflineQueuedError keeps the optimistic state, because the
+  // offline banner already told the member the change saved on this
+  // device (and the onError presence keeps the SDK's generic failure
+  // toast from contradicting it).
+  const applyToggle = (current: PinItem[], ref: PinRef): PinItem[] => {
+    const existing = current.find((p) => p.section === ref.section && p.itemKey === ref.itemKey);
+    if (existing) return current.filter((p) => p !== existing);
+    return [
+      ...current,
+      { id: -Date.now(), section: ref.section, itemKey: ref.itemKey, title: ref.title },
+    ];
+  };
   const toggleM = useMutation({
     mutationFn: (ref: PinRef) =>
       api.toggleHomePin({
@@ -240,19 +279,59 @@ export function PinsProvider({ children }: { children: ReactNode }) {
         itemKey: ref.itemKey,
         title: ref.title,
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["homePins"] }),
+    onMutate: (ref) => {
+      const prev = queryClient.getQueryData<{ pins: PinItem[] }>(["homePins"]);
+      queryClient.setQueryData(["homePins"], { pins: applyToggle(prev?.pins ?? [], ref) });
+      return { prev };
+    },
+    onError: (err, _ref, context) => {
+      if (err instanceof OfflineQueuedError) return;
+      if (context?.prev) queryClient.setQueryData(["homePins"], context.prev);
+    },
+    // No invalidation when the write queued offline: a refetch that
+    // somehow succeeds (a half-offline browser that reports offline
+    // but still answers reads) would return the server's pre-replay
+    // list and wipe the optimistic pin. The outbox flush invalidates
+    // every query after a successful replay, which reconciles then.
+    onSettled: (_data, err) => {
+      if (err instanceof OfflineQueuedError) return;
+      void queryClient.invalidateQueries({ queryKey: ["homePins"] });
+    },
   });
   const removeM = useMutation({
     mutationFn: (args: { section: string; itemKey: string }) => api.removeHomePin(args),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["homePins"] }),
+    onMutate: (args) => {
+      const prev = queryClient.getQueryData<{ pins: PinItem[] }>(["homePins"]);
+      queryClient.setQueryData(["homePins"], {
+        pins: (prev?.pins ?? []).filter(
+          (p) => !(p.section === args.section && p.itemKey === args.itemKey),
+        ),
+      });
+      return { prev };
+    },
+    onError: (err, _args, context) => {
+      if (err instanceof OfflineQueuedError) return;
+      if (context?.prev) queryClient.setQueryData(["homePins"], context.prev);
+    },
+    onSettled: (_data, err) => {
+      if (err instanceof OfflineQueuedError) return;
+      void queryClient.invalidateQueries({ queryKey: ["homePins"] });
+    },
   });
 
   const value: PinsContextValue = {
     pins,
     isPinned: (section, itemKey) => pins.some((p) => p.section === section && p.itemKey === itemKey),
-    toggle: (ref) => toggleM.mutate(ref),
+    toggle: (ref) => {
+      // Cap guard: unpinning is always allowed; a NEW pin past the
+      // limit is a no-op (the pinning surfaces show the limit note).
+      const already = pins.some((p) => p.section === ref.section && p.itemKey === ref.itemKey);
+      if (!already && pins.length >= PIN_LIMIT) return;
+      toggleM.mutate(ref);
+    },
     remove: (section, itemKey) => removeM.mutate({ section, itemKey }),
     busy: toggleM.isPending || removeM.isPending,
+    atLimit: pins.length >= PIN_LIMIT,
   };
   return <PinsContext.Provider value={value}>{children}</PinsContext.Provider>;
 }
@@ -309,7 +388,11 @@ export function PinnedRow({
     (p) =>
       allowedViews === null ||
       PIN_ALWAYS_VISIBLE.has(p.section) ||
-      allowedViews.includes(pinHostView(p.section)),
+      // A destination pin (More tile) scopes by the VIEW it opens —
+      // its itemKey — never by the pseudo-section itself.
+      (p.section === DESTINATION_PIN_SECTION
+        ? allowedViews.includes(p.itemKey)
+        : allowedViews.includes(pinHostView(p.section))),
   );
   if (visible.length === 0) {
     return (
@@ -336,7 +419,9 @@ export function PinnedRow({
               className="block w-full pr-6 text-left"
             >
               <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">
-                {binderSectionLabel(pin.section).toUpperCase()}
+                {pin.section === DESTINATION_PIN_SECTION
+                  ? "SHORTCUT"
+                  : binderSectionLabel(pin.section).toUpperCase()}
               </span>
               <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
                 {pin.title}
@@ -354,7 +439,50 @@ export function PinnedRow({
           </div>
         ))}
       </div>
+      {pins.atLimit ? (
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          That&apos;s the {PIN_LIMIT}-pin limit — unpin one to pin another.
+        </p>
+      ) : null}
     </section>
+  );
+}
+
+/**
+ * The pin/unpin control on a More tile (light reorganization,
+ * Dec 5, 2026): pins the tile's whole DESTINATION to Home as a
+ * shortcut — a destination pin (section "destination", itemKey = the
+ * View key), distinct from a card pin's deep link to one card. It
+ * renders as a sibling overlay on the tile, never nested inside the
+ * tile's own button. At the pin limit an unpinned tile's control
+ * dims and its tap is a no-op (the provider guards too); MoreView
+ * carries the plain-language limit note.
+ */
+export function DestinationPinButton({ view, title }: { view: string; title: string }) {
+  const pins = usePins();
+  const pinned = pins.isPinned(DESTINATION_PIN_SECTION, view);
+  const blocked = !pinned && pins.atLimit;
+  return (
+    <button
+      type="button"
+      aria-label={
+        pinned
+          ? `Unpin “${title}” from Home`
+          : blocked
+            ? `Pin “${title}” to Home — pin limit reached`
+            : `Pin “${title}” to Home`
+      }
+      aria-pressed={pinned}
+      disabled={pins.busy}
+      onClick={() => pins.toggle({ section: DESTINATION_PIN_SECTION, itemKey: view, title })}
+      className={`absolute right-2 top-2 z-10 flex min-h-9 min-w-9 items-center justify-center rounded-full border-2 text-sm leading-none disabled:opacity-50 ${
+        pinned
+          ? "border-[var(--amber)] bg-[var(--amber-bg)]"
+          : "border-[var(--border)] bg-[var(--surface)]"
+      } ${blocked ? "opacity-50" : ""}`}
+    >
+      <span aria-hidden="true">📌</span>
+    </button>
   );
 }
 
@@ -460,7 +588,7 @@ export function EntryFlag({ cardRef, compact }: { cardRef: CardRef; compact?: bo
             value={draft}
             onChange={(e) => setNote(e.target.value)}
             rows={2}
-            maxLength={2000}
+            {...FIELDS.flagEntry.note}
             className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
             placeholder="Optional — e.g. the phone number has changed, or the deadline looks off."
           />

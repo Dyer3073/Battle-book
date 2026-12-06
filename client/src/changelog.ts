@@ -58,6 +58,166 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 5, 2026 — Today strip always shows ──
+  {
+    id: "wc-today-strip-always",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 6, 3, 30, 0),
+    tag: "CORRECTED",
+    title: "The Today strip now always shows — with honest fallbacks",
+    line: "The Today strip under Home's search used to vanish whenever all three of its sources were quiet — which was most mornings: not checked in yet counted as nothing to show, no personal dates set counted as nothing, and a day with no entry in the history calendar counted as nothing. Now the strip is always there, and each slot says what's true instead: \"Not checked in today\" until you check in, \"Set your dates\" until your profile carries dates, and on a day the calendar has no entry for, the nearest dated entry — labeled \"Closest in the calendar,\" never passed off as today's. Each slot still taps through to its own section.",
+    view: "home", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Calm Home ──
+  {
+    id: "wc-calm-home",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 6, 2, 30, 0),
+    tag: "IMPROVED",
+    title: "Home, calmed down — a Today strip, a Continue card, and everything in its place",
+    line: "The member Home screen is reorganized, not reduced: nothing was removed. Search now sticks to the top as you scroll. Under it, a quiet Today strip gathers your check-in status, your next deadline, and today's This Day in Military History headline, each tapping through to its section — and a new Continue card offers the book, Bible passage, flashcard deck, or run you most recently left, resumed where you stopped. Battle Buddy stays high; your pins show only when you have some; the profile and The Outpost keep their places; For You and Essentials are tidy tile groups with See all; and Discover and What Changed move lower and quieter — all 48 Discover slides included. The spouse and future-member Homes are unchanged.",
+    view: "home", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — The Outpost gets a Home header door ──
+  {
+    id: "wc-outpost-header-icon",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 6, 1, 30, 0),
+    tag: "IMPROVED",
+    title: "The Outpost is one tap from Home — a storefront icon beside the bell",
+    line: "The Home header gains a small storefront button beside the alerts bell: tap it and you're in The Outpost, the same shop the More tile (Field Tools) opens — that door stays, this is a second one. The icon carries a count badge only when the shop is actually waiting on you: a proof that needs your decision or an order that has shipped (for makers, orders waiting in the queue). The badge is counted from the same alerts the bell reads, so the two never disagree, and it clears when those alerts are read — no badge for catalog news or anything else.",
+    view: "outpost", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Creator Portal, Step 1: complaints, suggestions, and one accountable operator ──
+  {
+    id: "wc-creator-portal",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 6, 1, 0, 0),
+    tag: "NEW",
+    title: "Feedback grows up: complaints with replies, suggestions with a lifecycle — and a Creator Portal behind them",
+    line: "Send Feedback gains two new kinds. A COMPLAINT opens a case: pick what it's about (content, another member's conduct, a moderation decision, a shop order, privacy or safety — those jump the queue), write it, and it lands in My Feedback under the form, where the creator's replies and the outcome appear in the same thread; you can reply back while the case is open. A SUGGESTION carries a public state — planned, done, or declined (a decline always comes with a reason) — and you're notified in Alerts the moment it moves. Published field notes gain a Report button, so a bad note can be flagged to the creator without hunting for a form. Behind all of it sits the new Creator Portal: a separate, code-gated console (the discreet Creator link in the sign-in gate's footer) where the app's owner works every queue in one place — Outpost orders, flags, complaints, suggestions, approvals, and feedback — with an audit log of every action. The portal is owner-only: your profile sign-in never opens it, and nothing in it is visible to members except the replies and notices meant for you.",
+    view: "feedback", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — The Outpost, Step 1: the shop opens (requests, proofs, tracking) ──
+  {
+    id: "wc-outpost-step1",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 6, 0, 30, 0),
+    tag: "NEW",
+    title: "The Outpost — Battle Book's shop is built, with the proof rule at its center",
+    line: "A new section in More (Field Tools) holds two clearly separated areas: the Shop, which sells Battle Book's own gear and tracks every order in the app, and Gear Search — the 12-store router and buying guides, now living inside The Outpost and labeled as outside stores, never Outpost orders. The starter catalog is the eight approved designs (three challenge coins, three tees, two patches — names and prices set by the owner) plus custom shirt and custom patch configurators: build yours from the option tables or upload your art, and the maker sends a digital proof — NOTHING custom is produced before you approve that proof in My Orders, where the order's state, proof, and carrier tracking all live. Coins are sold in pre-order batches and the first batch opens soon, so coin pages show the design and price with no order button yet. Checkout itself opens soon: order requests run end-to-end today, but no payment is taken and no card is ever asked for. Everything in the shop is an original design — no service emblems or wordmarks — and the shop states plainly that it is independent and not endorsed by the Marine Corps or the DoD.",
+    view: "outpost", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Light reorganization: More grouped, tiles pinnable ──
+  {
+    id: "wc-more-groups-pins",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 23, 45, 0),
+    tag: "IMPROVED",
+    title: "More is grouped, and every More tile can be pinned to Home",
+    line: "The More hub's flat drawer is now five labeled groups — Career & PME, My Account, Field Tools, Family, and Traditions — in all three shells, with every section it held before still one tap away under its group. Each More tile also gains a 📌 button: pin a whole section (PME & Leadership Schools, the Run Tracker, any of them) and it sits in the Pinned row at the top of Home as a shortcut, next to any cards you've pinned. Pins are per profile, capped at eight so the row stays a shortcut row and not a second More — the app says so plainly when you're at the limit — and a pin never shows in a shell that can't open its destination.",
+    view: "more", openIn: ALL,
+  },
+
+  // ── Dec 5, 2026 — Language Lab: German + French ──
+  {
+    id: "wc-language-lab-german-french",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 23, 30, 0),
+    tag: "NEW",
+    title: "German and French join the Language Lab",
+    line: "The Lab's fifth and sixth languages teach the same way the first four do: at each of the three levels your picker sets, a 30-card flashcard deck (greetings and numbers at Beginner, directions, bigger numbers, and service words at Intermediate, full help-and-coordination sentences at Advanced), an 8-question quiz drawn from that deck's own vocabulary, a review deck built from your “Still learning” marks, and a listen button that speaks each phrase (de-DE and fr-FR voices). German cards use formal Sie address and French cards formal vous — the register you would use with the public. Search “german flashcards” or “french quiz” and tap straight in.",
+    view: "library", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Reading Room: doctrine, second set ──
+  {
+    id: "wc-doctrine-second-set",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 23, 15, 0),
+    tag: "NEW",
+    title: "Six more doctrine publications in full — the Reading Room's doctrine shelf doubles",
+    line: "The full-text doctrine set grows from six publications to twelve, all at the capstone / leadership / profession level and all read in the same page-flip reader with a Save-the-PDF button: MCDP 1-4 Competing (2020), JP 1 Doctrine for the Armed Forces of the United States (the joint capstone), ADP 1 The Army, ADP 6-22 Army Leadership and the Profession (with Change 2), FM 6-22 Developing Leaders, and AFDP 1 The Air Force. NDP 1 Naval Warfare was the sixth pick, but the Navy distributes it only through its doctrine portal and hard copy — there is no official public PDF to ship — so ADP 1 takes the capstone slot. Search “competing”, “army leadership”, or “air force doctrine” and tap straight in.",
+    view: "library", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Traditions & Lore: the Oath of Enlistment ──
+  {
+    id: "wc-oaths-of-enlistment",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 23, 0, 0),
+    tag: "NEW",
+    title: "The Oath of Enlistment, in full, for all six branches",
+    line: "Traditions & Lore gains a group of its own: the oath every enlistee swears, set out as a ceremonial card for each branch — Army, Marine Corps, Navy, Air Force, Space Force, and Coast Guard. One honest note the cards themselves make: Congress set a single text at 10 U.S.C. § 502, so the words are the same for every service — what changes is the uniform of the person swearing. Search “oath of enlistment” and it now lands on the oath itself, not just the MEPS step where you take it.",
+    view: "traditions", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Library Phase 2: Language Lab lessons ──
+  {
+    id: "wc-language-lab-phase2",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 22, 0, 0),
+    tag: "NEW",
+    title: "Language Lab lessons are in — flashcards, quizzes, and review for Spanish, Japanese, Korean, and Arabic",
+    line: "The Language Lab's four languages now teach: at each of the three levels your picker sets, a flashcard deck (374 cards across the lab — greetings and basic needs at Beginner, directions, time, and service words at Intermediate, and full help-and-coordination sentences at Advanced), an 8-question quiz drawn from that deck's own vocabulary with instant feedback and a kept score, and a review deck that resurfaces everything you marked “Still learning” until you mark it “Know it.” Japanese, Korean, and Arabic cards carry romanization on every card, Arabic reads right-to-left, and a listen button speaks each phrase with your device's own voice in that language — no downloads, nothing leaves the phone. Marks and scores are per profile, on-device, exactly like the study pack's. Search “spanish flashcards”, “japanese quiz”, or “arabic phrases” and tap straight in.",
+    view: "library", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Library Phase 1: search ──
+  {
+    id: "wc-library-search",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 21, 30, 0),
+    tag: "IMPROVED",
+    title: "Everything on the new Library shelves is searchable — from Home, and inside the Library",
+    line: "Every new Library item — all 240 reading-list books, the six doctrine publications, the eight survival manuals, the five Bible versions, the four languages, and all 38 Screen Room titles — is in Home search by name, subtitle, and tags, and the Library hub has its own search bar that runs the same matching (partial words, abbreviations, typos forgiven) over Library items only and returns the same rich cards, shelf and genre tags included. An active genre filter on a shelf applies to Library search results too, and says so.",
+    view: "library", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Library Phase 1: the seven-shelf hub ──
+  {
+    id: "wc-library-phase1",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 21, 0, 0),
+    tag: "NEW",
+    title: "The Library is now seven shelves — Reading Room, Bible, Screen Room, Survival, and more",
+    line: "The Library tab opens a hub of seven shelves, every item on the same rich card (cover or poster, description, tags, links). MOS & Specialties is the Library you know, unchanged. Study Resources holds the Corporals Course Study Library — guides, workbooks, flashcards — keyed by course and rank for the ranks to come. The Reading Room carries all six branch reading lists (240 books, card + publisher/official links) plus six core Marine Corps doctrine publications in full text. The Bible shelf carries five public-domain translations in full — King James by default, switchable in a book-and-chapter reader that keeps your place. The Screen Room holds a 38-title core canon of military film, series, and documentary with rating chips and live JustWatch where-to-watch links. Fieldcraft & Survival carries eight public-release manuals in full text — ATP 3-50.21, FM 21-76 with its plant appendixes paired, the USDA canning guide, TCCC first aid, cold weather, and FEMA preparedness. Language Lab opens with Spanish, Japanese, Korean, and Arabic and a level picker; the lessons themselves land in Phase 2.",
+    view: "library", openIn: M,
+  },
+
+  // ── Dec 5, 2026 — Search coverage completion ──
+  {
+    id: "wc-search-coverage-complete",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 20, 0, 0),
+    tag: "IMPROVED",
+    title: "Search now covers everything in the book — nothing left unindexed",
+    line: "A full coverage sweep closed the last gaps the earlier audit left: Trails & Camping is in search for the first time — every platform (Recreation.gov, The Dyrt, Hiking Project, AllTrails, Hipcamp, iOverlander, park4night, Gaia GPS), the official routes (NPS, Campendium, state parks, Forest Service, BLM), military camping (FamCamps, ODR gear rentals, the UNOFFICIAL campground directory), and all four guides, in every shell that opens the section. War Stories is findable by name — “Audie Murphy” and “Mary Walker” land on their profiles, and every documented story is indexed. The 1371 Combat Engineer source decks are searchable by topic (“revetment”, “breaching”) from Home, landing on the entry that holds the deck index. The Fieldcraft field cards — the 9-Line MEDEVAC Chart builder and the Range / Kill cards — My Service Timeline, and Send Feedback each carry their own hit now, and Battle Buddy's grounding scopes were reconciled so a spouse or future member's Buddy can draw on every section their shell opens, Trails & Camping included.",
+    view: "trails", openIn: ALL,
+  },
+
+  // ── Dec 5, 2026 — Global Search: partial words & abbreviations ──
+  {
+    id: "wc-global-search-recall",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 18, 0, 0),
+    tag: "IMPROVED",
+    title: "Search finds it the way you type it — partial words, abbreviations, code fragments",
+    line: "Global Search (Home and the More hub) now matches the way people actually type: a partial word finds the whole one (“promo” → The Promotion System, “nav” → Land Navigation, “cond” → Combat Conditioning); abbreviations work both ways — “JEPES”, “PME”, “COSC”, “MAGTF”, “METT-TC” find the spelled-out entries, and the spelled-out words find the entries that only carry the short form; rank abbreviations too — “lcpl”, “sgt”, “gysgt”, or the full “lance corporal” / “gunnery sergeant” all land on the right rank sheets and course cards, with the exact rank ahead of its longer cousins (Sergeant before SSgt/GySgt on “sgt”, Corporal before LCpl on “cpl”); code fragments find their guide (“2421”, “2422b”, “cpl-wrfg”); multi-word searches match in any order across a card's title, keywords, and summary, and a search that matches most of your words still offers those cards instead of nothing; a one-letter typo in a longer word is forgiven, ranked below every real match; and a card that used to appear twice (its section hit and its keyword hit) now shows once.",
+    view: "home", openIn: MS,
+  },
+
+  // ── Dec 5, 2026 — EPME4000 study pack: flashcards + study questions ──
+  {
+    id: "wc-cpl-study-pack-flashcards",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 15, 0, 0),
+    tag: "NEW",
+    title: "Corporals Course Study Library — EPME4000 study pack: flashcards & study questions",
+    line: "The Study Library tile (PME & Leadership Schools) now opens with a study pack built from the same guides and workbooks: 411 flashcards — the full course or one deck per guide — with tap-to-flip cards, shuffle, a “Card X of Y” marker, and Know / Still-learning marks that persist per profile on your device, plus the same 411 items as study questions, one chapter per guide under its learning outcome with each answer revealed on tap. It is study material built from the course content, not the MarineNet test questions. Search “flashcards”, “study questions”, or any guide code and tap straight in.",
+    view: "pme", openIn: MS,
+  },
+
+  // ── Dec 5, 2026 — Study Library becomes a digital study book ──
+  {
+    id: "wc-cpl-study-book-reader",
+    date: "2026-12-05", dateLabel: "Dec 5, 2026", at: Date.UTC(2026, 11, 5, 13, 0, 0),
+    tag: "NEW",
+    title: "Corporals Course Study Library — now a digital study book, workbooks included",
+    line: "Every entry in the Corporals Course Study Library (PME & Leadership Schools) is now the book itself: tap “Read the guide” on any of the nineteen student guides to flip through its actual pages — previous/next buttons, tap-the-edge paging, swipe, a page slider, and a “Page X of Y” marker — and the reader remembers where you left off, per guide, on your device. “Save the PDF” on every entry (and inside the reader) downloads the guide's original file. The course's three student workbooks join the tile after the guides, with the same reader and save: Workbook 1, Career Progression (the Mission and Goals Form and HCC Assessment), Workbook 2, Introduction to Warfighting (the “Nature of War” Worksheet), and Workbook 3, The Promotion System's Evaluation Book (the PES-score homework). Search “workbook”, “2401C”, “JEPES”, or any guide code and tap straight in.",
+    view: "pme", openIn: MS,
+  },
+
   // ── Dec 4, 2026 — Recruiting videos on Start Here ─────────────
   {
     id: "wc-recruiting-videos-start-here",

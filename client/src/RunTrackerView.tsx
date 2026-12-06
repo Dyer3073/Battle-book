@@ -15,7 +15,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
-import { OfflineQueuedError } from "./offlineCore";
+import { currentProfileId, OfflineQueuedError } from "./offlineCore";
+import { recordContinue } from "./homeCards";
 import {
 MARCHES,
 acceptedSegmentM,
@@ -689,7 +690,18 @@ function LiveRun({
             ? navRef.current.fallback.distanceM
             : null,
       }),
-    onSuccess: () => onSaved("Run saved to your profile."),
+    onSuccess: () => {
+      // Calm Home's Continue card (homeCards.ts): a saved run is
+      // the Run Tracker's "in progress" — Home offers the tracker
+      // back until something newer takes the card.
+      recordContinue(currentProfileId(), {
+        kind: "run",
+        id: "run-tracker",
+        label: "Run Tracker",
+        detail: "Your last run is saved — replay it, chase the standard, or log the next one.",
+      });
+      onSaved("Run saved to your profile.");
+    },
     onError: (err) => {
       if (err instanceof OfflineQueuedError) {
         onSaved("You're offline — the run is saved on this device and will send when you're back online.");

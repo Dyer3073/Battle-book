@@ -11,28 +11,28 @@ import { CardTools } from "./binder";
 import { DiagramStrip } from "./ExerciseDiagram";
 import { HubBackButton, HubSearch } from "./HubTiles";
 import {
-  EXERCISE_CATEGORIES,
-  EXERCISE_SAFETY,
-  EXERCISES,
-  exerciseById,
-  type Exercise,
+EXERCISE_CATEGORIES,
+EXERCISE_SAFETY,
+EXERCISES,
+exerciseById,
+type Exercise,
 } from "./exercises";
 import {
-  CHEST_DYNAMIC_GAP,
-  DAILY16_COOLDOWN_RULE,
-  NAVY_GUIDANCE,
-  NAVY_TOP12_IDS,
-  RAMP_FRAMEWORK,
-  RECOVERY_DRILL_CONFLICT,
-  SEQUENCES,
-  STRETCH_AREAS,
-  STRETCHES,
-  STRETCHING_PRINCIPLE,
-  WARMUP_PRINCIPLES,
-  drillEntryById,
-  stretchById,
-  type DrillEntry,
-  type Stretch,
+CHEST_DYNAMIC_GAP,
+DAILY16_COOLDOWN_RULE,
+NAVY_GUIDANCE,
+NAVY_TOP12_IDS,
+RAMP_FRAMEWORK,
+RECOVERY_DRILL_CONFLICT,
+SEQUENCES,
+STRETCH_AREAS,
+STRETCHES,
+STRETCHING_PRINCIPLE,
+WARMUP_PRINCIPLES,
+drillEntryById,
+stretchById,
+type DrillEntry,
+type Stretch,
 } from "./warmup";
 
 export type FitKind = "exercise" | "warmup" | "stretch";

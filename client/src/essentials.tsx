@@ -32,6 +32,8 @@
 // Pinned → Essentials → the area doors grid. In the field is
 // untouched in place and content.
 
+import { useState } from "react";
+
 export type EssentialsTrack = "member" | "spouse" | "future";
 
 export interface EssentialDoor {
@@ -277,11 +279,59 @@ export const ESSENTIALS: Record<EssentialsTrack, EssentialDoor[]> = {
 export function EssentialsLane({
   track,
   go,
+  variant = "lane",
 }: {
   track: EssentialsTrack;
   go: (view: string) => void;
+  /** "lane" (default) is the horizontal doorway row every shell
+   * has always had. "grouped" — Calm Home, Dec 5, 2026, MEMBER
+   * HOME ONLY — renders the same doors as a tidy tile grid, the
+   * first six up front and the rest behind a See all toggle. The
+   * spouse and future shells keep the lane exactly as built. */
+  variant?: "lane" | "grouped";
 }) {
   const doors = ESSENTIALS[track];
+  const [expanded, setExpanded] = useState(false);
+  if (variant === "grouped") {
+    const shown = expanded ? doors : doors.slice(0, 6);
+    return (
+      <section aria-label="Essentials — start here" className="mt-5">
+        <h2 className="font-display mb-1 text-xl font-bold text-[var(--text)]">Essentials — start here</h2>
+        <p className="mb-3 text-sm text-[var(--dim)]">
+          The essentials first, in order — shortcuts to sections already in the book.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {shown.map((d) => (
+            <button
+              key={d.view}
+              type="button"
+              aria-label={`Essentials: open ${d.title}`}
+              onClick={() => go(d.view)}
+              className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+            >
+              <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">
+                {d.kicker.toUpperCase()}
+              </span>
+              <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
+                {d.title}
+              </span>
+              <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">{d.blurb}</span>
+            </button>
+          ))}
+        </div>
+        {doors.length > 6 ? (
+          <button
+            type="button"
+            aria-label={expanded ? "Show fewer Essentials" : "See all Essentials"}
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-3 text-sm font-bold text-[var(--accent-word)]"
+          >
+            {expanded ? "See less ↑" : `See all ${doors.length} essentials →`}
+          </button>
+        ) : null}
+      </section>
+    );
+  }
   return (
     <section aria-label="Essentials — start here" className="mt-5">
       <h2 className="font-display mb-1 text-xl font-bold text-[var(--text)]">Essentials — start here</h2>

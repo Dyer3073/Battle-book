@@ -253,6 +253,20 @@
       "when": 1796402920389,
       "tag": "0036_add_planned_route_to_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796486400000,
+      "tag": "0037_add_outpost_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1796493600000,
+      "tag": "0038_add_creator_portal_tables",
+      "breakpoints": true
     }
   ]
 }

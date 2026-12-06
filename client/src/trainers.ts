@@ -15,18 +15,18 @@ import { RANK_CHARTS, type RankRow } from "./ranks";
 import { insigniaFor, type InsigniaEntry, type RankCategory } from "./insignia";
 import { KNOTS, KNOT_FAMILIES, type KnotEntry, type KnotFamilyKey } from "./knots";
 import {
-  SIGNALS,
-  SIGNAL_FAMILIES,
-  signalFamilyName,
-  type SignalEntry,
-  type SignalFamilyKey,
-  type SignalService,
+SIGNALS,
+SIGNAL_FAMILIES,
+signalFamilyName,
+type SignalEntry,
+type SignalFamilyKey,
+type SignalService,
 } from "./signals";
 import {
-  GENERAL_ORDERS,
-  GO_SERVICES,
-  type GeneralOrder,
-  type GeneralOrderService,
+GENERAL_ORDERS,
+GO_SERVICES,
+type GeneralOrder,
+type GeneralOrderService,
 } from "./generalorders";
 
 export type TrainerId = "rank" | "knots" | "signals" | "generalorders";

@@ -28,15 +28,15 @@ import { ScopeToggle, ShowEverythingFooter, useSectionScope } from "./scope";
 import { branchNamedIn } from "./branchTag";
 import { anchorSlug } from "./paths";
 import {
-  COMM_DEGREE_NOTE,
-  COMM_EXCLUSIONS,
-  COMM_INTRO,
-  COMM_STANDING,
-  COMM_TILES,
-  OFFICER_ENLISTED_FINDING,
-  type CommEntry,
-  type CommVerdict,
-  type CommViewKey,
+COMM_DEGREE_NOTE,
+COMM_EXCLUSIONS,
+COMM_INTRO,
+COMM_STANDING,
+COMM_TILES,
+OFFICER_ENLISTED_FINDING,
+type CommEntry,
+type CommVerdict,
+type CommViewKey,
 } from "./commissioning";
 
 function entrySearchText(e: CommEntry): string {

@@ -22,11 +22,11 @@ import { FlagBox, SectionHead } from "./NewSections";
 import { anchorSlug } from "./paths";
 import { ScopeToggle, ShowEverythingFooter, useSectionScope } from "./scope";
 import {
-  SPEC_BRANCHES,
-  SPECOPS_INTRO,
-  SPECOPS_STANDING,
-  type SpecEntry,
-  type SpecTable,
+SPEC_BRANCHES,
+SPECOPS_INTRO,
+SPECOPS_STANDING,
+type SpecEntry,
+type SpecTable,
 } from "./specops";
 
 function entrySearchText(e: SpecEntry): string {

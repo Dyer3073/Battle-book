@@ -18,32 +18,32 @@
 //     member, spouse, and future shells all sit under this provider.
 
 import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
+useEffect,
+useRef,
+useState,
+useSyncExternalStore,
+type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PERMANENT_ACTION_STATUSES, SpaceActionError } from "@hatch/space-sdk/client";
 import { api, apiDirect } from "./api";
 import {
-  emitOfflineNotice,
-  getOutboxSnapshot,
-  isConnectionUp,
-  isSnapshotKey,
-  keyBelongsToProfile,
-  listOutbox,
-  recordOutboxFailure,
-  readLastProfileId,
-  readSnapshot,
-  removeOutboxItem,
-  subscribeConnectivity,
-  subscribeOfflineNotices,
-  subscribeOutbox,
-  writeSnapshot,
-  type OfflineNotice,
-  type OutboxItem,
+emitOfflineNotice,
+getOutboxSnapshot,
+isConnectionUp,
+isSnapshotKey,
+keyBelongsToProfile,
+listOutbox,
+recordOutboxFailure,
+readLastProfileId,
+readSnapshot,
+removeOutboxItem,
+subscribeConnectivity,
+subscribeOfflineNotices,
+subscribeOutbox,
+writeSnapshot,
+type OfflineNotice,
+type OutboxItem,
 } from "./offlineCore";
 
 const EMPTY_OUTBOX_SSR: [] = [];

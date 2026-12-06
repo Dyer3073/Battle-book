@@ -24,22 +24,22 @@ import { HubBackButton, HubSearch, HubTileGrid } from "./HubTiles";
 import { FlagBox, LinkChips, SectionHead } from "./NewSections";
 import { anchorSlug } from "./paths";
 import {
-  ALLIED_ANTHEMS,
-  ALLIED_ETIQUETTE_NOTE,
-  ANTHEM_ETIQUETTE_BULLETS,
-  ANTHEM_ETIQUETTE_INTRO,
-  NATIONAL_LINKS,
-  PLEDGE_FACTS,
-  PLEDGE_TEXT,
-  SERVICE_SONGS,
-  SONGS_LABELS_NOTE,
-  SONGS_STANDING_RULE,
-  SSB_FACTS,
-  SSB_FLAG,
-  SSB_VERSE_1,
-  type AlliedAnthem,
-  type LyricBlock,
-  type ServiceSong,
+ALLIED_ANTHEMS,
+ALLIED_ETIQUETTE_NOTE,
+ANTHEM_ETIQUETTE_BULLETS,
+ANTHEM_ETIQUETTE_INTRO,
+NATIONAL_LINKS,
+PLEDGE_FACTS,
+PLEDGE_TEXT,
+SERVICE_SONGS,
+SONGS_LABELS_NOTE,
+SONGS_STANDING_RULE,
+SSB_FACTS,
+SSB_FLAG,
+SSB_VERSE_1,
+type AlliedAnthem,
+type LyricBlock,
+type ServiceSong,
 } from "./songs";
 
 type TileKey = "songs" | "national" | "allied" | "flags";

@@ -10,6 +10,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+
+const FIELDS = actionFields<typeof Actions>();
 import {
 EMPTY_MEDEVAC,
 LINE4_OPTIONS,
@@ -504,6 +508,7 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
   const [allergies, setAllergies] = useState("");
   const [gear, setGear] = useState<KillGearItem[]>([]);
 
+  const [saveFailed, setSaveFailed] = useState(false);
   const saveM = useMutation({
     mutationFn: () =>
       api.saveKillCard({
@@ -515,9 +520,11 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
           .map((g) => ({ item: g.item.slice(0, 120), serial: g.serial.slice(0, 80) })),
       }),
     onSuccess: () => {
+      setSaveFailed(false);
       void queryClient.invalidateQueries({ queryKey: ["killCard"] });
       setEditing(false);
     },
+    onError: () => setSaveFailed(true),
   });
 
   const card = cardQ.data;
@@ -599,6 +606,7 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
             <input
               id="kc-zap"
               aria-label="Zap number"
+              {...FIELDS.saveKillCard.zapNumber}
               type="text"
               value={zapNumber}
               onChange={(e) => setZapNumber(e.target.value)}
@@ -612,6 +620,7 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
             <input
               id="kc-blood"
               aria-label="Blood type"
+              {...FIELDS.saveKillCard.bloodType}
               type="text"
               value={bloodType}
               onChange={(e) => setBloodType(e.target.value)}
@@ -625,6 +634,7 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
             <input
               id="kc-allergies"
               aria-label="Allergies"
+              {...FIELDS.saveKillCard.allergies}
               type="text"
               value={allergies}
               onChange={(e) => setAllergies(e.target.value)}
@@ -658,6 +668,7 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
                       <input
                         id={`kc-gear-item-${i}`}
                         aria-label={`Gear item ${i + 1} name`}
+                        {...FIELDS.saveKillCard.gear.item}
                         type="text"
                         value={g.item}
                         onChange={(e) => setGearRow(i, { item: e.target.value })}
@@ -670,6 +681,7 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
                       <input
                         id={`kc-gear-serial-${i}`}
                         aria-label={`Gear item ${i + 1} serial number`}
+                        {...FIELDS.saveKillCard.gear.serial}
                         type="text"
                         value={g.serial}
                         onChange={(e) => setGearRow(i, { serial: e.target.value })}
@@ -685,7 +697,7 @@ function KillCardSection({ onPrintKillCard }: { onPrintKillCard: (card: KillCard
               + Add gear
             </button>
           </fieldset>
-          {saveM.error ? (
+          {saveFailed ? (
             <p className="text-base text-[var(--red)]">Could not save your card. Check your connection and try again.</p>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -1018,7 +1030,7 @@ function SketchCardEditor({
       <div className="grid gap-2 sm:grid-cols-2">
         <div>
           <label htmlFor={`sc-name-${card.id}`} className={labelCls}>Card name</label>
-          <input id={`sc-name-${card.id}`} aria-label="Card name" type="text" value={card.name} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
+          <input id={`sc-name-${card.id}`} aria-label="Card name" {...FIELDS.setInstallation.name} type="text" value={card.name} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
         </div>
         <div>
           <label htmlFor={`sc-date-${card.id}`} className={labelCls}>Date</label>

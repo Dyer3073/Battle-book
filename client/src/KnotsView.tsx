@@ -10,15 +10,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  KNOTS,
-  KNOTS_SCOPE_NOTE,
-  KNOTS_STRENGTH_NOTE,
-  KNOT_FAMILIES,
-  NOT_SOURCED_REGISTER,
-  knotStepCount,
-  knotSearchText,
-  type KnotEntry,
-  type KnotFamilyKey,
+KNOTS,
+KNOTS_SCOPE_NOTE,
+KNOTS_STRENGTH_NOTE,
+KNOT_FAMILIES,
+NOT_SOURCED_REGISTER,
+knotStepCount,
+knotSearchText,
+type KnotEntry,
+type KnotFamilyKey,
 } from "./knots";
 import { KnotPanel } from "./KnotDiagram";
 import { CardTools } from "./binder";

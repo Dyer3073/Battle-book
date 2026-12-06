@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+
+const FIELDS = actionFields<typeof Actions>();
 import { OfflineQueuedError } from "./offlineCore";
 import {
 CHANGELOG,
@@ -303,7 +307,13 @@ type JoiningSource,
 type OfficerEntry,
 } from "./joining";
 import { GlobalSearch } from "./GlobalSearch";
+import LibraryView, { type LibraryFocus } from "./LibraryView";
+import { OutpostView } from "./OutpostView";
 import { DiscoverCarousel } from "./DiscoverCarousel";
+import { GuideReader } from "./GuideReader";
+import { GUIDE_BOOKS } from "./guideFiles";
+import { LIBRARY_BOOKS } from "./bookFiles";
+import { buildTodayElements, readContinue, type ContinueItem } from "./homeCards";
 import { RecruitingVideoCard } from "./RecruitingVideo";
 import { PartnersView } from "./PartnersView";
 import { SongsView } from "./SongsView";
@@ -498,11 +508,15 @@ import {
 BINDER_SECTIONS,
 BinderProvider,
 CardTools,
+DESTINATION_PIN_SECTION,
+DestinationPinButton,
+PIN_LIMIT,
 PinnedRow,
 binderSectionLabel,
 sourceFromLinks,
 trustLine,
 useBinder,
+usePins,
 type BinderItem,
 type PinItem,
 } from "./binder";
@@ -512,7 +526,7 @@ type Profile = NonNullable<ApiResponse<typeof api, "getProfile">["profile"]>;
 type Story = ApiResponse<typeof api, "getNews">["stories"][number];
 type Contribution = ApiResponse<typeof api, "listContributions">["contributions"][number];
 type PlanResult = ApiResponse<typeof api, "generatePlan">;
-type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "volunteer" | "pme" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged";
+type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "library" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "outpost" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "volunteer" | "pme" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged";
 type MemberStory = ApiResponse<typeof api, "listWarStories">["stories"][number];
 type MemberTribute = ApiResponse<typeof api, "listTributes">["tributes"][number];
 type MemberMentor = ApiResponse<typeof api, "listMentors">["mentors"][number];
@@ -653,6 +667,18 @@ export function App() {
     setMosFocus({ id, n: Date.now() });
     setView("mos");
   };
+  // Library hub deep link (Phase 1): search hits for Library items
+  // and shelves open the hub straight onto the item's detail or the
+  // shelf. Same nonce pattern as the MOS hand-off above.
+  const [libraryFocus, setLibraryFocus] = useState<LibraryFocus | null>(null);
+  const openLibraryItem = (id: string) => {
+    setLibraryFocus({ itemId: id, n: Date.now() });
+    setView("library");
+  };
+  const openLibraryShelf = (shelfId: string) => {
+    setLibraryFocus({ shelfId: shelfId as LibraryFocus["shelfId"], n: Date.now() });
+    setView("library");
+  };
   // Partner Forces deep link: Global Search country hits and My
   // Binder country cards open the section straight onto that
   // country's profile. Same nonce pattern as the Library hand-off.
@@ -695,6 +721,14 @@ export function App() {
     setClosureFocus({ id, n: Date.now() });
     setView("fieldtools");
   };
+  // Field Tools tool deep link: Global Search tool hits (coverage
+  // audit P1, Dec 5, 2026) open Field Tools straight onto the
+  // named tool. Same nonce pattern as above.
+  const [toolFocus, setToolFocus] = useState<{ key: string; n: number } | null>(null);
+  const openTool = (key: string) => {
+    setToolFocus({ key, n: Date.now() });
+    setView("fieldtools");
+  };
   // Fitness depth deep link: Global Search exercise/drill/stretch hits
   // and My Binder cards open the Fitness view straight onto that card
   // in its tile (Exercise Library / Warm-Up & Cool-Down / Stretching).
@@ -702,6 +736,14 @@ export function App() {
   const [fitFocus, setFitFocus] = useState<{ kind: FitKind; id: string; n: number } | null>(null);
   const openFitCard = (kind: FitKind, id: string) => {
     setFitFocus({ kind, id, n: Date.now() });
+    setView("fitness");
+  };
+  // Fitness tile deep link: a Global Search feature hit for a whole
+  // Fitness tool (the Run Tracker) opens the Fitness view straight
+  // onto that hub tile. Same nonce pattern as above.
+  const [fitTileFocus, setFitTileFocus] = useState<{ tile: "runs"; n: number } | null>(null);
+  const openFitTile = (tile: "runs") => {
+    setFitTileFocus({ tile, n: Date.now() });
     setView("fitness");
   };
   // Nutrition deep link: Global Search nutrition hits and My Binder
@@ -745,6 +787,14 @@ export function App() {
       const hitBranches = Array.isArray(hit.branch) ? hit.branch : [hit.branch];
       if (!hitBranches.some((b) => normalizeBranch(b) === mine)) setScopeOverrideView(hit.view);
     }
+    if (hit.libraryId) {
+      openLibraryItem(hit.libraryId);
+      return;
+    }
+    if (hit.libraryShelf) {
+      openLibraryShelf(hit.libraryShelf);
+      return;
+    }
     if (hit.mosId) {
       openMosEntry(hit.mosId);
       return;
@@ -765,6 +815,10 @@ export function App() {
       openFitCard(hit.fitKind, hit.fitId);
       return;
     }
+    if (hit.fitTile) {
+      openFitTile(hit.fitTile);
+      return;
+    }
     if (hit.nutId && hit.nutKind) {
       openNutrition(hit.nutKind, hit.nutId);
       return;
@@ -781,12 +835,33 @@ export function App() {
       openClosure(hit.closureId);
       return;
     }
+    if (hit.toolId) {
+      openTool(hit.toolId);
+      return;
+    }
+    if (hit.view === "trails") {
+      // Trails & Camping opens the tile that holds the named card:
+      // TrailsView reads the card name from pendingCard (the My
+      // Binder deep-link mechanism), so a search hit hands it the
+      // hit's title exactly as a Binder card does.
+      setView("trails");
+      setPendingCard(hit.title);
+      return;
+    }
     goTo(hit.view as View, hit.anchor);
   };
   // My Binder deep link: navigate to the card's section, then scroll to
   // the card itself (its CardTools footer carries data-card-anchor).
   const [pendingCard, setPendingCard] = useState<string | null>(null);
   const openBinderItem = (item: BinderItem) => {
+    if (item.section === DESTINATION_PIN_SECTION) {
+      // A More-tile destination pin: itemKey IS the view to open.
+      // No pending card — the shortcut lands on the section itself,
+      // exactly like tapping its More tile.
+      setView(item.itemKey as View);
+      setPendingCard(null);
+      return;
+    }
     if (item.section === "mos") {
       openMosEntry(item.itemKey);
       return;
@@ -1410,7 +1485,7 @@ export function App() {
   // More hub so labels always render at full size and never crowd.
   const barNav: { key: View; label: string; icon: NavIconName }[] = [
     { key: "home", label: "Home", icon: "home" },
-    { key: "mos", label: "Library", icon: "book" },
+    { key: "library", label: "Library", icon: "book" },
     { key: "news", label: "News", icon: "news" },
     { key: "fitness", label: "Fitness", icon: "pulse" },
     { key: "checkin", label: "Check-In", icon: "check" },
@@ -1442,6 +1517,14 @@ export function App() {
           />
         )}
         {view === "deadlines" && <DeadlinesView profile={profile} goTo={goTo} />}
+        {view === "library" && (
+          <LibraryView
+            focus={libraryFocus}
+            onFocusHandled={() => setLibraryFocus(null)}
+            onOpenMos={() => setView("mos")}
+            onOpenRankSheet={openRankSheet}
+          />
+        )}
         {view === "mos" && (
           <MosView
             profile={profile}
@@ -1494,6 +1577,7 @@ export function App() {
         {view === "getready" && <GetReadyView profile={profile} />}
         {view === "deals" && <DealsView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "gear" && <GearView />}
+        {view === "outpost" && <OutpostView profile={profile} gearSearch={<GearView />} />}
         {view === "lingo" && <LingoView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "weapons" && <WeaponsView track="member" focusAnchor={pendingAnchor} focusCard={pendingCard} />}
         {view === "trails" && <TrailsView go={setView} dealsOpen focusCard={pendingCard} />}
@@ -1672,6 +1756,7 @@ export function App() {
             knotFocus={knotFocus}
             signalFocus={signalFocus}
             closureFocus={closureFocus}
+            toolFocus={toolFocus}
             onDrillKnots={() => openTrainer("knots")}
             onDrillSignals={() => openTrainer("signals")}
           />
@@ -1703,7 +1788,7 @@ export function App() {
             }
           />
         )}
-        {view === "fitness" && <FitnessView profile={profile} focusAnchor={pendingAnchor} focusCard={pendingCard} goSpecOps={() => setView("specops")} fitFocus={fitFocus} onFitFocusHandled={() => setFitFocus(null)} nutFocus={nutFocus} onNutFocusHandled={() => setNutFocus(null)} />}
+        {view === "fitness" && <FitnessView profile={profile} focusAnchor={pendingAnchor} focusCard={pendingCard} goSpecOps={() => setView("specops")} fitFocus={fitFocus} onFitFocusHandled={() => setFitFocus(null)} fitTileFocus={fitTileFocus} onFitTileFocusHandled={() => setFitTileFocus(null)} nutFocus={nutFocus} onNutFocusHandled={() => setNutFocus(null)} />}
         {view === "news" && <NewsView profile={profile} />}
         {view === "checkin" && <CheckinView profile={profile} joinSeed={joinSeed} />}
         {view === "review" && <ReviewView goBack={() => setView("mos")} />}
@@ -1716,7 +1801,8 @@ export function App() {
       <nav aria-label="Main sections" className="fixed inset-x-0 bottom-0 border-t border-[var(--border)] bg-[var(--surface)] pb-safe">
         <div className="mx-auto grid max-w-3xl grid-cols-6">
           {barNav.map((n) => {
-            const active = n.key === "more" ? moreActive : view === n.key;
+            const active =
+              n.key === "more" ? moreActive : n.key === "library" ? view === "library" || view === "mos" : view === n.key;
             return (
               <button
                 key={n.key}
@@ -1751,6 +1837,7 @@ type NavIconName =
   | "chevrons"
   | "shield"
   | "tag"
+  | "store"
   | "briefcase"
   | "wallet"
   | "truck"
@@ -1855,6 +1942,15 @@ const NAV_ICON_PATHS: Record<NavIconName, ReactNode> = {
     <>
       <path d="M12.6 2.6 21.4 11.4a2 2 0 0 1 0 2.8l-7.2 7.2a2 2 0 0 1-2.8 0L2.6 12.6A2 2 0 0 1 2 11.2V4a2 2 0 0 1 2-2h7.2a2 2 0 0 1 1.4.6z" />
       <circle cx="7.5" cy="7.5" r="1.2" />
+    </>
+  ),
+  store: (
+    <>
+      <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" />
+      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+      <path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4" />
+      <path d="M2 7h20" />
+      <path d="M22 7v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7" />
     </>
   ),
   briefcase: (
@@ -2068,7 +2164,7 @@ const MORE_SECTIONS: { key: View; name: string; blurb: string; icon: NavIconName
   { key: "uniforms", name: "Uniforms", blurb: "Every standard uniform for all six branches — labeled diagrams, wear-order assembly checklists, and the governing regulation", icon: "shirt" },
   { key: "benefits", name: "Benefits", blurb: "VA & DoD benefits, branch programs, and state help", icon: "shield" },
   { key: "deals", name: "Deals & Discounts", blurb: "Military deal platforms and on-base life", icon: "tag" },
-  { key: "gear", name: "Gear Search", blurb: "One search box routed to 12 gear stores — verified search links where confirmed, homepages where not — plus 10 buying guides: boots, rucks, uniforms, cold/wet weather, sleep, eye pro, tools, watches, and before you ship", icon: "pack" },
+  { key: "outpost", name: "The Outpost", blurb: "Battle Book's shop: original-design gear sold and tracked in the app, custom shirts and patches proofed by the maker before anything is produced — plus Gear Search, the 12-store router and 10 buying guides, now living inside it (boots, rucks, uniforms, cold/wet weather, sleep, eye pro, tools, watches, and before you ship)", icon: "tag" },
   { key: "lingo", name: "Lingo", blurb: "The family-facing dictionary: the phonetic alphabet as the FAA and NATO publish it — digit pronunciations included — plus 172 plain-English entries in 7 groups, slang labeled SLANG, open to members, future members, and spouses alike", icon: "chat" },
   { key: "weapons", name: "Weapons & Qualification", blurb: "All 28 weapon systems at official fact-file level (13 carry no specs — no official fact file exists, and the entry says so), zeroing and fundamentals from the two public manuals (TC 3-22.9 and MCRP 3-01A), every branch's annual qualification as published — withheld figures marked, never filled — the four published safety-rule sets verbatim, operator basics only where the manual is public (M203, Mk 19 2001, M9), and cycles of operations for the 7 publicly sourced systems, M240B first", icon: "target" },
   { key: "trails", name: "Trails & Camping", blurb: "The family/leisure finder, open to members, spouses, and future members alike: type a place — base, city, state, or country — and it builds the real platforms' own search links (Recreation.gov, The Dyrt, Hiking Project verified live; NPS and Campendium state pages for state inputs; AllTrails, Hipcamp, iOverlander, park4night and the rest routed honestly as “search on their site” — no fabricated links, and no trail or campground data stored in the app). Plus military camping: FamCamps with DoD's own eligibility framing and the check-ahead rule, ODR gear rentals, the UNOFFICIAL militarycampgrounds.us directory labeled as such, and four guides — dispersed camping with BLM's and the Forest Service's rules printed as the separate positions they are, trails on/near bases with the range-safety framing, camping outside the US, and Leave No Trace's seven principles", icon: "tent" },
@@ -2156,23 +2252,23 @@ const MORE_SECTIONS: { key: View; name: string; blurb: string; icon: NavIconName
   { key: "giveback", name: "Give-Back", blurb: "Blood, marrow, and organ donation at published level: the Armed Services Blood Program (official since 1962; the CONUS 17+/110 lb frame and the Landstuhl 18+ frame printed both sides, never harmonized); Salute to Life, the DoD marrow program (the site's own 3 criteria — 18–60, good health, DoD-affiliated — free mailed kit, ~1-in-430 match odds as published, and the keep-with that a blood deferral is not a marrow deferral); and organ donation as the honest finding — no DoD registry exists; the route is your state registry or the DMV, with Walter Reed's transplant service for living donation. Members and spouses in full; future members see a locked card", icon: "heart" },
 ];
 /**
- * The More hub's eight labeled clusters (ux-reorg.md §B.4). Every
- * MORE_SECTIONS key has exactly one primary home here; any key a
- * future wave adds without updating this map still renders — in the
- * "Everything else" fallback MoreView appends — so nothing can ever
- * silently vanish from the hub.
+ * The More hub's five labeled groups (light reorganization,
+ * Dec 5, 2026 — Christian's approved set, replacing the earlier
+ * eight-cluster map). Every MORE_SECTIONS key has exactly one home
+ * here, groups and items ordered by likely member frequency; any
+ * key a future wave adds without updating this map still renders —
+ * in the "Everything else" fallback MoreView appends — so nothing
+ * can ever silently vanish from the hub. The reachability probe
+ * (probe-reorg) verifies the map covers every key exactly once.
  */
-const MORE_CLUSTERS: { title: string; keys: View[] }[] = [
-  { title: "My Book", keys: ["binder", "whatchanged", "paths", "deadlines", "timeline", "emergency", "alerts", "first30", "firstyear", "feedback"] },
-  { title: "Money & Benefits", keys: ["pay", "paycharts", "les", "tsp", "calculators", "credit", "homeloan", "carbuying", "deals", "benefits", "states", "relief"] },
-  { title: "Career", keys: ["changejob", "switchbranches", "components", "reenlist", "commissioning", "assignments", "evals", "boardprep", "writing", "cool", "clepjst", "education", "fedjobs", "transition", "trainers", "reserve", "volunteer", "pme"] },
-  { title: "Moving & Family", keys: ["pcs", "housing", "oconus", "germany", "family", "spousehub", "spousework", "kids", "deployment", "mailcall", "travelhq"] },
-  { title: "Health & Care", keys: ["healthhq", "medical", "care", "emergencydeck", "caregiver", "ides"] },
-  { title: "Records, VA & Rights", keys: ["records", "claims", "claimtracker", "rights", "channels", "clearance", "voting", "taxes", "retirement"] },
-  { title: "Service Life", keys: ["readiness", "uniforms", "gear", "weapons", "quals", "ranks", "partners", "songs", "traditions", "fieldtools", "fieldcraft", "trails", "combat", "specops", "alliedsf", "generalorders", "retireewear", "ribbons", "lingo", "barracks", "installation", "find", "opsec"] },
-  { title: "Community & Story", keys: ["warstories", "wallofhonor", "thisday", "mentors", "people", "giveback", "honors", "chaplains"] },
+const MORE_GROUPS: { title: string; keys: View[] }[] = [
+  { title: "Career & PME", keys: ["pme", "ranks", "trainers", "paths", "changejob", "education", "clepjst", "cool", "quals", "boardprep", "evals", "writing", "commissioning", "assignments", "reenlist", "components", "switchbranches", "reserve", "volunteer", "transition", "fedjobs", "mentors", "deadlines", "first30", "firstyear", "clearance", "retirement"] },
+  { title: "My Account", keys: ["binder", "alerts", "timeline", "emergency", "emergencydeck", "care", "healthhq", "ides", "pay", "paycharts", "les", "tsp", "credit", "homeloan", "carbuying", "deals", "benefits", "states", "relief", "records", "claims", "claimtracker", "rights", "channels", "taxes", "voting", "whatchanged", "feedback", "barracks"] },
+  { title: "Field Tools", keys: ["outpost", "fieldtools", "fieldcraft", "weapons", "combat", "specops", "alliedsf", "partners", "trails", "find", "installation", "opsec", "uniforms", "medical", "calculators"] },
+  { title: "Family", keys: ["family", "spousehub", "spousework", "kids", "deployment", "pcs", "housing", "oconus", "germany", "mailcall", "travelhq", "caregiver", "people"] },
+  { title: "Traditions", keys: ["traditions", "songs", "generalorders", "ribbons", "honors", "wallofhonor", "warstories", "thisday", "chaplains", "lingo", "retireewear", "giveback", "readiness"] },
 ];
-const MORE_CLUSTER_KEYS = new Set<View>(MORE_CLUSTERS.flatMap((c) => c.keys));
+const MORE_GROUP_KEYS = new Set<View>(MORE_GROUPS.flatMap((c) => c.keys));
 
 
 function MoreView({
@@ -2194,12 +2290,19 @@ function MoreView({
   const unreadAlerts = alertsQ.data?.unreadCount ?? 0;
   const wcSeenQ = useChangelogSeen(profile.id);
   const wcUnseen = unseenChangeCount(wcSeenQ.data?.hasSeen ?? false, wcSeenQ.data?.lastSeenAt ?? null);
+  const pins = usePins();
   return (
     <div>
       <SectionHead
         title="More"
-        sub="Every other section of the app — tap one to open it. The bottom bar keeps Home, Library, News, Fitness, and Check-In one tap away."
+        sub="Every other section of the app, grouped — tap one to open it, or pin it (📌) to keep it at the top of Home. The bottom bar keeps Home, Library, News, Fitness, and Check-In one tap away."
       />
+      {pins.atLimit ? (
+        <p className="mb-4 text-sm text-[var(--dim)]" role="status">
+          📌 You&apos;ve pinned {PIN_LIMIT} — that&apos;s the limit. Unpin one (here, or from the Pinned row on
+          Home) to pin another.
+        </p>
+      ) : null}
       <div className="mb-4">
         <GlobalSearch id="global-search-more" onNavigate={onSearchHit} />
       </div>
@@ -2220,64 +2323,70 @@ function MoreView({
           </span>
         </span>
       </button>
-      {MORE_CLUSTERS.map((cluster) => {
-        const items = cluster.keys
+      {MORE_GROUPS.map((group) => {
+        const items = group.keys
           .map((k) => MORE_SECTIONS.find((sec) => sec.key === k))
           .filter((x): x is (typeof MORE_SECTIONS)[number] => Boolean(x));
         if (items.length === 0) return null;
         return (
-          <section key={cluster.title} aria-label={cluster.title} className="mb-6">
-            <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">{cluster.title}</h3>
+          <section key={group.title} aria-label={group.title} className="mb-6">
+            <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">{group.title}</h3>
             <div className="grid grid-cols-2 gap-3">
               {items.map((s) => (
-          <button
-            key={s.key}
-            type="button"
-            aria-label={s.name}
-            onClick={() => go(s.key)}
-            className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="flex w-full items-start justify-between gap-2">
-              <span className="text-[var(--accent-word)]">
-                <NavIcon name={s.icon} size={28} />
+          <div key={s.key} className="relative">
+            <button
+              type="button"
+              aria-label={s.name}
+              onClick={() => go(s.key)}
+              className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+            >
+              <span className="flex w-full items-start justify-between gap-2 pr-9">
+                <span className="text-[var(--accent-word)]">
+                  <NavIcon name={s.icon} size={28} />
+                </span>
+                {s.key === "alerts" && unreadAlerts > 0 ? (
+                  <Badge tone="red">{unreadAlerts} UNREAD</Badge>
+                ) : s.key === "outpost" ? (
+                  <Badge tone="official">NEW</Badge>
+                ) : s.key === "whatchanged" && wcUnseen > 0 ? (
+                  <Badge tone="red">{wcUnseen} NEW</Badge>
+                ) : forYou.includes(s.key) ? (
+                  <Badge tone="official">FOR YOU</Badge>
+                ) : null}
               </span>
-              {s.key === "alerts" && unreadAlerts > 0 ? (
-                <Badge tone="red">{unreadAlerts} UNREAD</Badge>
-              ) : s.key === "whatchanged" && wcUnseen > 0 ? (
-                <Badge tone="red">{wcUnseen} NEW</Badge>
-              ) : forYou.includes(s.key) ? (
-                <Badge tone="official">FOR YOU</Badge>
-              ) : null}
-            </span>
-            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">{s.name}</span>
-            <span className="text-sm leading-snug text-[var(--dim)]">{s.blurb}</span>
-          </button>
+              <span className="font-display text-base font-bold leading-tight text-[var(--text)]">{s.name}</span>
+              <span className="text-sm leading-snug text-[var(--dim)]">{s.blurb}</span>
+            </button>
+            <DestinationPinButton view={s.key} title={s.name} />
+          </div>
               ))}
             </div>
           </section>
         );
       })}
       {(() => {
-        const rest = MORE_SECTIONS.filter((sec) => !MORE_CLUSTER_KEYS.has(sec.key));
+        const rest = MORE_SECTIONS.filter((sec) => !MORE_GROUP_KEYS.has(sec.key));
         if (rest.length === 0) return null;
         return (
           <section aria-label="Everything else" className="mb-6">
             <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">Everything else</h3>
             <div className="grid grid-cols-2 gap-3">
               {rest.map((s) => (
-          <button
-            key={s.key}
-            type="button"
-            aria-label={s.name}
-            onClick={() => go(s.key)}
-            className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="text-[var(--accent-word)]">
-              <NavIcon name={s.icon} size={28} />
-            </span>
-            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">{s.name}</span>
-            <span className="text-sm leading-snug text-[var(--dim)]">{s.blurb}</span>
-          </button>
+          <div key={s.key} className="relative">
+            <button
+              type="button"
+              aria-label={s.name}
+              onClick={() => go(s.key)}
+              className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+            >
+              <span className="text-[var(--accent-word)]">
+                <NavIcon name={s.icon} size={28} />
+              </span>
+              <span className="font-display text-base font-bold leading-tight text-[var(--text)]">{s.name}</span>
+              <span className="text-sm leading-snug text-[var(--dim)]">{s.blurb}</span>
+            </button>
+            <DestinationPinButton view={s.key} title={s.name} />
+          </div>
               ))}
             </div>
           </section>
@@ -2454,7 +2563,29 @@ const FEEDBACK_TYPE_LABEL: Record<MemberFeedback["type"], string> = {
   missing: "Something's missing",
   correction: "A correction",
   flag: "Flagged entry",
+  complaint: "Complaint",
+  suggestion: "Suggestion",
 };
+
+// The feedback form's full choice set: the four ordinary kinds plus
+// the two Creator Portal kinds (creator-portal spec §6c/§6d). A
+// complaint opens a case the creator answers in My Feedback below; a
+// suggestion carries a public lifecycle (planned / done / declined)
+// the submitter is notified about.
+const FEEDBACK_CHOICES: { value: "working" | "broken" | "missing" | "correction" | "complaint" | "suggestion"; label: string; hint: string }[] = [
+  ...FEEDBACK_TYPES,
+  { value: "complaint", label: "File a complaint", hint: "Something about the app, a decision, or another member's content went wrong — the creator reads it and replies." },
+  { value: "suggestion", label: "Suggest an idea", hint: "A feature or change you'd like to see. You'll hear back when it's planned, done, or declined." },
+];
+
+const COMPLAINT_CATEGORIES: { value: string; label: string }[] = [
+  { value: "general", label: "General" },
+  { value: "content", label: "Content in the app" },
+  { value: "member_conduct", label: "Another member's conduct" },
+  { value: "moderation_decision", label: "A moderation decision" },
+  { value: "shop_order", label: "A shop order" },
+  { value: "privacy_safety", label: "Privacy or safety" },
+];
 
 const FEEDBACK_SECTIONS: string[] = [
   "Home",
@@ -2470,19 +2601,28 @@ function FeedbackView() {
   const inboxQ = useQuery({ queryKey: ["feedback"], queryFn: () => api.listFeedback({}) });
   // The feedback form files the four ordinary feedback types only —
   // "flag" rows are created by the Flag This Entry control, never here.
-  const [type, setType] = useState<"working" | "broken" | "missing" | "correction">("working");
+  const [type, setType] = useState<"working" | "broken" | "missing" | "correction" | "complaint" | "suggestion">("working");
+  const [category, setCategory] = useState("general");
   const [section, setSection] = useState("");
   const [body, setBody] = useState("");
+  const [bodyError, setBodyError] = useState("");
   const [sent, setSent] = useState(false);
 
   const submit = useMutation({
-    mutationFn: () => api.submitFeedback({ type, section, body: body.trim() }),
+    mutationFn: () =>
+      api.submitFeedback({
+        type,
+        section,
+        body: body.trim(),
+        ...(type === "complaint" ? { category } : {}),
+      }),
     onSuccess: () => {
       setBody("");
       setSection("");
       setType("working");
       setSent(true);
       void queryClient.invalidateQueries({ queryKey: ["feedback"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-feedback"] });
     },
   });
   const remove = useMutation({
@@ -2504,12 +2644,17 @@ function FeedbackView() {
         className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          if (body.trim().length >= 3) submit.mutate();
+          if (body.trim().length < 3) {
+            setBodyError("Add a few words first — what happened, where, and what you expected.");
+            return;
+          }
+          setBodyError("");
+          submit.mutate();
         }}
       >
         <p className={labelCls}>What kind of feedback is this?</p>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="Feedback type">
-          {FEEDBACK_TYPES.map((t) => (
+          {FEEDBACK_CHOICES.map((t) => (
             <button
               key={t.value}
               type="button"
@@ -2526,6 +2671,27 @@ function FeedbackView() {
             </button>
           ))}
         </div>
+
+        {type === "complaint" ? (
+          <div className="mt-4">
+            <label htmlFor="fb-category" className={labelCls}>What is this complaint about?</label>
+            <select
+              id="fb-category"
+              aria-label="Complaint category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className={inputCls}
+            >
+              {COMPLAINT_CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>{c.label}</option>
+              ))}
+            </select>
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              Privacy or safety complaints go to the top of the creator&apos;s queue. Your complaint and the
+              creator&apos;s reply both appear in My Feedback below.
+            </p>
+          </div>
+        ) : null}
 
         <div className="mt-4">
           <label htmlFor="fb-section" className={labelCls}>Section (optional)</label>
@@ -2548,16 +2714,22 @@ function FeedbackView() {
           <textarea
             id="fb-body"
             aria-label="Your feedback"
+            {...FIELDS.submitFeedback.body}
             value={body}
             onChange={(e) => {
               setBody(e.target.value);
+              setBodyError("");
               setSent(false);
             }}
             rows={5}
-            maxLength={2000}
             className={inputCls}
             placeholder="Say it the way you'd say it to the person who built this — what happened, where, and what you expected instead."
           />
+          {bodyError ? (
+            <p className="mt-1 text-sm font-semibold text-[var(--red)]" role="alert">
+              {bodyError}
+            </p>
+          ) : null}
         </div>
 
         <button type="submit" aria-label="Submit feedback" disabled={submit.isPending || body.trim().length < 3} className={`${btnPrimary} mt-4 w-full`}>
@@ -2578,6 +2750,8 @@ function FeedbackView() {
           )
         ) : null}
       </form>
+
+      <MyFeedbackSection />
 
       <section aria-label="Feedback inbox" className="mt-6">
         <h3 className="font-display text-xl font-bold text-[var(--text)]">Feedback Inbox</h3>
@@ -2631,6 +2805,110 @@ function FeedbackView() {
         ) : null}
       </section>
     </div>
+  );
+}
+
+/* ---------------------------- My Feedback ----------------------------- */
+// The member side of the Creator Portal's case system (spec §7): your
+// own submissions only — complaints with their thread and the
+// creator's replies, suggestions with their lifecycle state, and the
+// outcome note on anything decided. Internal creator notes never
+// reach this surface; the server filters them out before they leave.
+
+const MY_FEEDBACK_STATE_LABEL: Record<string, string> = {
+  new: "NEW",
+  read: "READ",
+  in_review: "IN REVIEW",
+  waiting_on_member: "WAITING ON YOU",
+  planned: "PLANNED",
+  done: "DONE",
+  declined: "DECLINED",
+  resolved: "RESOLVED",
+  closed_no_action: "CLOSED",
+  closed: "CLOSED",
+  decided: "DECIDED",
+};
+
+function MyFeedbackSection() {
+  const queryClient = useQueryClient();
+  const mineQ = useQuery({ queryKey: ["my-feedback"], queryFn: () => api.getMyFeedback({}) });
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const reply = useMutation({
+    mutationFn: (args: { id: number; body: string }) => api.replyToMyFeedback(args),
+    onSuccess: (_data, vars) => {
+      setReplyDrafts((d) => ({ ...d, [vars.id]: "" }));
+      void queryClient.invalidateQueries({ queryKey: ["my-feedback"] });
+    },
+  });
+  const items = mineQ.data?.items ?? [];
+  if (mineQ.isPending) return null;
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="My feedback" className="mt-6">
+      <h3 className="font-display text-xl font-bold text-[var(--text)]">My Feedback</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Everything you&apos;ve sent, with its state and the creator&apos;s replies. Only you see this list.
+      </p>
+      <div className="mt-3 space-y-3">
+        {items.map((f) => (
+          <article key={f.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={f.type === "complaint" ? "red" : f.type === "suggestion" ? "official" : "amber"}>
+                {FEEDBACK_TYPE_LABEL[f.type as keyof typeof FEEDBACK_TYPE_LABEL] ?? f.type}
+              </Badge>
+              <Badge>{MY_FEEDBACK_STATE_LABEL[f.state] ?? f.state.toUpperCase()}</Badge>
+              {f.category && f.type === "complaint" ? <Badge>{f.category.replace(/_/g, " ")}</Badge> : null}
+              <span className="text-sm text-[var(--dim)]">
+                {new Date(f.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+              </span>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap text-base text-[var(--text)]">{f.body}</p>
+            {f.resolutionNote ? (
+              <p className="mt-2 rounded-[var(--radius)] bg-[var(--surface2)] p-3 text-sm text-[var(--text)]">
+                <span className="font-bold">Outcome:</span> {f.resolutionNote}
+              </p>
+            ) : null}
+            {f.responses.length > 0 ? (
+              <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
+                {f.responses.map((r) => (
+                  <div key={r.id} className={`rounded-[var(--radius)] p-3 text-sm ${r.authorType === "creator" ? "bg-[var(--surface2)]" : "bg-[var(--surface)] border border-[var(--border)]"}`}>
+                    <p className="font-bold text-[var(--text)]">{r.authorType === "creator" ? "The creator" : "You"}</p>
+                    <p className="mt-0.5 whitespace-pre-wrap text-[var(--text)]">{r.body}</p>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {f.type === "complaint" && f.state !== "resolved" && f.state !== "closed_no_action" ? (
+              <div className="mt-3">
+                <label htmlFor={`myfb-reply-${f.id}`} className={labelCls}>Reply</label>
+                <textarea
+                  {...FIELDS.replyToMyFeedback.body}
+                  id={`myfb-reply-${f.id}`}
+                  aria-label="Reply to the creator on this complaint"
+                  value={replyDrafts[f.id] ?? ""}
+                  onChange={(e) => setReplyDrafts((d) => ({ ...d, [f.id]: e.target.value }))}
+                  rows={2}
+                  className={inputCls}
+                  placeholder="Add anything the creator should know…"
+                />
+                <button
+                  type="button"
+                  aria-label="Send reply on this complaint"
+                  disabled={reply.isPending || (replyDrafts[f.id] ?? "").trim().length === 0}
+                  onClick={() => reply.mutate({ id: f.id, body: (replyDrafts[f.id] ?? "").trim() })}
+                  className={`${btnGhost} mt-2`}
+                >
+                  {reply.isPending ? "Sending…" : "Send reply"}
+                </button>
+              </div>
+            ) : null}
+          </article>
+        ))}
+      </div>
+      {reply.isError ? (
+        <p className="mt-2 text-sm text-[var(--red)]" role="alert">That reply couldn&apos;t be sent. Try again.</p>
+      ) : null}
+    </section>
   );
 }
 
@@ -2696,6 +2974,7 @@ function BuddyView({
   const queryClient = useQueryClient();
   const historyQ = useQuery({ queryKey: ["buddyHistory"], queryFn: () => api.getBuddyHistory({}) });
   const [draft, setDraft] = useState("");
+  const [draftError, setDraftError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -2734,7 +3013,12 @@ function BuddyView({
 
   const submitText = (text: string) => {
     const t = text.trim();
-    if (!t || send.isPending) return;
+    if (!t) {
+      setDraftError("Type a message first — ask about anything in the app, or just talk.");
+      return;
+    }
+    if (send.isPending) return;
+    setDraftError("");
     setUnavailable(false);
     send.mutate(t);
   };
@@ -2913,10 +3197,13 @@ function BuddyView({
           <textarea
             id="buddy-input"
             aria-label="Message Battle Buddy"
+            {...FIELDS.sendBuddyMessage.message}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setDraftError("");
+            }}
             rows={2}
-            maxLength={2000}
             placeholder="Ask about anything in the app — or just talk…"
             className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-base text-[var(--text)]"
           />
@@ -2930,6 +3217,11 @@ function BuddyView({
           {send.isPending ? "…" : "Send"}
         </button>
       </form>
+      {draftError ? (
+        <p className="mt-2 text-sm font-semibold text-[var(--red)]" role="alert">
+          {draftError}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -2942,6 +3234,8 @@ const ALERT_CATEGORY_LABEL: Record<MemberAlert["category"], string> = {
   mentorship: "MENTORSHIP",
   review: "REVIEW QUEUE",
   people: "FIND YOUR PEOPLE",
+  outpost: "THE OUTPOST",
+  creator: "FROM THE CREATOR",
 };
 
 function AlertsView({ go, goTo }: { go: (v: View) => void; goTo: (v: View, anchor?: string) => void }) {
@@ -3150,6 +3444,19 @@ function LoginGate({
             Honest labels, always: identity here is <strong>simulated</strong>, and the MOS you enter next is{" "}
             <strong>self-reported</strong> — ID.me verifies identity and affiliation, not your MOS.
           </p>
+          <p className="mt-4 text-center">
+            <button
+              type="button"
+              aria-label="Creator sign-in"
+              onClick={() => {
+                window.location.hash = "#/creator";
+                window.location.reload();
+              }}
+              className="text-xs font-semibold text-[var(--dim)] underline"
+            >
+              Creator
+            </button>
+          </p>
         </div>
       </div>
     </div>
@@ -3220,7 +3527,7 @@ function ProfileForm({
     <form onSubmit={submit} className="space-y-4">
       <div>
         <label htmlFor="pf-name" className={labelCls}>Name or callsign (optional)</label>
-        <input id="pf-name" aria-label="Name or callsign" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputCls} placeholder="e.g., Christian" />
+        <input id="pf-name" aria-label="Name or callsign" {...FIELDS.saveProfile.displayName} value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputCls} placeholder="e.g., Christian" />
       </div>
       <div>
         <label htmlFor="pf-branch" className={labelCls}>Branch</label>
@@ -3266,16 +3573,16 @@ function ProfileForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="pf-mos" className={labelCls}>Your MOS / rating / AFSC</label>
-          <input id="pf-mos" aria-label="Your MOS rating or AFSC code" value={mosCode} onChange={(e) => setMosCode(e.target.value)} className={inputCls} placeholder="e.g., 1371, 11B, HM" />
+          <input id="pf-mos" aria-label="Your MOS rating or AFSC code" {...FIELDS.saveProfile.mosCode} value={mosCode} onChange={(e) => setMosCode(e.target.value)} className={inputCls} placeholder="e.g., 1371, 11B, HM" />
         </div>
         <div>
           <label htmlFor="pf-rank" className={labelCls}>Rank (optional)</label>
-          <input id="pf-rank" aria-label="Rank" value={rank} onChange={(e) => setRank(e.target.value)} className={inputCls} placeholder="e.g., Cpl, E-5" />
+          <input id="pf-rank" aria-label="Rank" {...FIELDS.saveProfile.rank} value={rank} onChange={(e) => setRank(e.target.value)} className={inputCls} placeholder="e.g., Cpl, E-5" />
         </div>
       </div>
       <div>
         <label htmlFor="pf-goals" className={labelCls}>Goals (optional)</label>
-        <input id="pf-goals" aria-label="Goals" value={goals} onChange={(e) => setGoals(e.target.value)} className={inputCls} placeholder="Promotion, school, fitness test, transition…" />
+        <input id="pf-goals" aria-label="Goals" {...FIELDS.saveProfile.goals} value={goals} onChange={(e) => setGoals(e.target.value)} className={inputCls} placeholder="Promotion, school, fitness test, transition…" />
       </div>
       <div>
         <label htmlFor="pf-home-state" className={labelCls}>Home state (optional)</label>
@@ -3363,7 +3670,7 @@ function FutureProfileForm({
     <form onSubmit={submit} className="space-y-4">
       <div>
         <label htmlFor="fp-future-name" className={labelCls}>Name or callsign (optional)</label>
-        <input id="fp-future-name" aria-label="Name or callsign" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputCls} placeholder="e.g., Alex" />
+        <input id="fp-future-name" aria-label="Name or callsign" {...FIELDS.saveProfile.displayName} value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputCls} placeholder="e.g., Alex" />
       </div>
       <div>
         <label htmlFor="fp-future-branch" className={labelCls}>Branch of interest (optional)</label>
@@ -3473,7 +3780,7 @@ function SpouseProfileForm({
     <form onSubmit={submit} className="space-y-4">
       <div>
         <label htmlFor="sp-name" className={labelCls}>Your name or callsign (optional)</label>
-        <input id="sp-name" aria-label="Your name or callsign" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputCls} placeholder="e.g., Jordan" />
+        <input id="sp-name" aria-label="Your name or callsign" {...FIELDS.saveProfile.displayName} value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputCls} placeholder="e.g., Jordan" />
       </div>
       <div>
         <label htmlFor="sp-branch" className={labelCls}>Your service member&apos;s branch</label>
@@ -3683,9 +3990,9 @@ function JoiningSources({ sources }: { sources: JoiningSource[] }) {
   );
 }
 
-const FUTURE_SEARCH_SECTIONS = ["MOS Library", "Benefits", "Boot Camp", "Becoming an Officer", "Get Ready", "Fitness Calculators", "Lingo", "Weapon Systems", "Annual Qualification", "Guard & Reserve", "Know Your Rights", "Partner Forces", "Songs, Anthem & Pledge + Flags", "Special Forces & Elite Units", "Allied Special Forces", "Qualifications, Schools & Certifications", "Connect with a Recruiter", "Commissioning from the Ranks", "Parents & Loved Ones", "ROTC & Academies", "Nutrition", "What Changed", "My Binder"];
+const FUTURE_SEARCH_SECTIONS = ["MOS Library", "Benefits", "Boot Camp", "Becoming an Officer", "Get Ready", "Fitness Calculators", "Lingo", "Weapon Systems", "Annual Qualification", "Guard & Reserve", "Know Your Rights", "Partner Forces", "Songs, Anthem & Pledge + Flags", "Special Forces & Elite Units", "Allied Special Forces", "Qualifications, Schools & Certifications", "Connect with a Recruiter", "Commissioning from the Ranks", "Parents & Loved Ones", "ROTC & Academies", "Nutrition", "What Changed", "My Binder", "Trails & Camping"];
 const FUTURE_SEARCH_SCOPE =
-  "Search covers every job in the Library (public layer), plus Benefits, Boot Camp, Becoming an Officer, Get Ready, Lingo, the Weapon Systems fact files, Annual Qualification, the Guard & Reserve Hub, Know Your Rights, Partner Forces, and Special Forces & Elite Units, Allied Special Forces, Qualifications, Schools & Certifications, Connect with a Recruiter, and Commissioning from the Ranks (aspirational reference — the same published entries members see), plus Nutrition fueling education and the food database in boot-camp/OCS prep framing (the tracker and meal plans open once you are in). Zeroing and the operator material are members-only and stay out of future-member search.";
+  "Search covers every job in the Library (public layer), plus Benefits, Boot Camp, Becoming an Officer, Get Ready, Lingo, the Weapon Systems fact files, Annual Qualification, the Guard & Reserve Hub, Know Your Rights, Partner Forces, and Special Forces & Elite Units, Allied Special Forces, Qualifications, Schools & Certifications, Connect with a Recruiter, and Commissioning from the Ranks (aspirational reference — the same published entries members see), plus Nutrition fueling education and the food database in boot-camp/OCS prep framing (the tracker and meal plans open once you are in), and Trails & Camping — the trails, campsites, and military-camping finder, fully open to future members and families. Zeroing and the operator material are members-only and stay out of future-member search.";
 
 const FUTURE_LOCKED_AREAS = [
   "Check-In & Squads",
@@ -3895,17 +4202,17 @@ function StartHereView({
     {
       view: "quals",
       title: "Qualifications, Schools & Certifications",
-      blurb: "Aspirational reference, in full: the swim quals (the Marine Corps five levels, current since October 2026), what the weapons tables mean in each service, UET and the helo dunker family, and the schools you can volunteer for — Airborne, Pathfinder (GT ≥110), Air Assault, Ranger and Sapper, the dive schools, SERE, mountain and jungle courses, sniper and instructor certifications, maritime quals — every entry with the qualifications and how to earn it as the official pages publish them, conflicts flagged and gated standards marked NOT PUBLICLY PUBLISHED, plus the 45-item NOT CONFIRMED register of rumored schools that could not be verified. The only application routes shown are the published routes the entries themselves print.",
+      blurb: "Aspirational reference, in full: the swim quals (the Marine Corps five levels, current since October 2026), what the weapons tables mean in each service, UET and the helo dunker family, and the schools you can volunteer for — Airborne, Pathfinder (GT ≥110), Air Assault, Ranger and Sapper, the dive schools, SERE, mountain and jungle courses, sniper and instructor certifications, maritime quals — every entry with the qualifications and how to earn it as the official pages publish them, conflicts flagged and gated standards marked NOT PUBLICLY PUBLISHED, plus the 45-item NOT CONFIRMED register of rumored schools that could not be verified. The only application routes shown are the published routes the entries themselves carry.",
     },
     {
       view: "specops",
       title: "Special Forces & Elite Units",
-      blurb: "Aspirational reference, in full: what each branch's elite units are, the qualifications their official recruiting pages publish (GT scores, PST and IFT tables, the works — conflicts flagged, never blended), and how their pipelines run, phase by official phase name — SFAS and Robin Sage, RASP, BUD/S and SQT, the Marine Raider Course, the AFSPECWAR pipelines, and the Coast Guard's rescue swimmers. The only application routes shown are the published recruiting routes the entries themselves print.",
+      blurb: "Aspirational reference, in full: what each branch's elite units are, the qualifications their official recruiting pages publish (GT scores, PST and IFT tables, the works — conflicts flagged, never blended), and how their pipelines run, phase by official phase name — SFAS and Robin Sage, RASP, BUD/S and SQT, the Marine Raider Course, the AFSPECWAR pipelines, and the Coast Guard's rescue swimmers. The only application routes shown are the published recruiting routes the entries themselves carry.",
     },
     {
       view: "alliedsf",
       title: "Allied Special Forces",
-      blurb: "Aspirational reference, in full: the special forces of the 17 Partner Forces countries as their own governments present them — Germany's KSK tables, Norway's two different FSK/MJK batteries, Canada's PFSE standards, Australia's one combined SF Operator route, Korea's full UDT/SEAL tables — with deliberate silences printed as findings (UK Regular SAS/SBS, Japan, Spain, Türkiye), dated sources labeled dated, and Poland's figures withheld as ⚠ NOT VERIFIED. The only application routes shown are the published recruiting routes the entries themselves print.",
+      blurb: "Aspirational reference, in full: the special forces of the 17 Partner Forces countries as their own governments present them — Germany's KSK tables, Norway's two different FSK/MJK batteries, Canada's PFSE standards, Australia's one combined SF Operator route, Korea's full UDT/SEAL tables — with deliberate silences shown as findings (UK Regular SAS/SBS, Japan, Spain, Türkiye), dated sources labeled dated, and Poland's figures withheld as ⚠ NOT VERIFIED. The only application routes shown are the published recruiting routes the entries themselves carry.",
     },
     {
       view: "recruiters",
@@ -4102,11 +4409,12 @@ function FutureMoreView({
   onSearchHit: (hit: SearchHit) => void;
 }) {
   const binder = useBinder();
+  const pins = usePins();
   return (
     <div>
       <SectionHead
         title="More"
-        sub={`${profile.displayName || "Future member"} — future member, not verified. Everything open to you lives in Start Here, the bottom bar, and here.`}
+        sub={`${profile.displayName || "Future member"} — future member, not verified. Everything open to you lives in Start Here, the bottom bar, and here, grouped — tap one to open it, or pin it (📌) to keep it at the top of Home.`}
       />
       <div className="mb-4">
         <GlobalSearch
@@ -4116,240 +4424,320 @@ function FutureMoreView({
           scopeNote={FUTURE_SEARCH_SCOPE}
         />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          aria-label="Open My Binder"
-          onClick={() => go("binder")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="binder" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">My Binder</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">
-            {binder.items.length > 0
-              ? `${binder.items.length} card${binder.items.length === 1 ? "" : "s"} you've saved in Boot Camp, Becoming an Officer, and the Library`
-              : "Cards you save in Boot Camp and Becoming an Officer collect here"}
-          </span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Benefits"
-          onClick={() => go("benefits")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="shield" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Benefits</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">VA &amp; DoD benefits, branch programs, and state help — fully open to future members</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Chat with Battle Buddy"
-          onClick={() => go("buddy")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="chat" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Battle Buddy</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">Ask the AI helper — answers from the public layer only, with the section named and linked</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open What Changed"
-          onClick={() => go("whatchanged")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="news" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">What Changed</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">What&apos;s new in the book — and what got corrected — since your last visit. Members-only changes show as title-only lines, never dead links</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Fitness Calculators"
-          onClick={() => go("fitness")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="pulse" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Fitness Calculators</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">Score the branch tests you&apos;re training for — PFT/CFT points, AFT and PRT standards, PFRA, the PST and IFT screens, and allied tests</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Lingo"
-          onClick={() => go("lingo")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="chat" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Lingo</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The phonetic alphabet and the 172-word plain-English dictionary — fully open to future members and families</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Weapons & Qualification"
-          onClick={() => go("weapons")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="target" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Weapons &amp; Qualification</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The 28 weapon-system fact files and every branch&apos;s annual qualification — public layer, open to you. Zeroing &amp; operator basics stay locked until you&apos;re serving</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Trails & Camping"
-          onClick={() => go("trails")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="tent" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Trails &amp; Camping</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The trails &amp; camping finder — platform search links, FamCamps, and the camping guides — fully open to future members and families</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open My Emergency Card"
-          onClick={() => go("emergency")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="cross" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">My Emergency Card</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">Emergency cards open with a member or spouse profile — this card explains why yours is locked for now</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Guard & Reserve Hub"
-          onClick={() => go("reserve")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="shield" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Guard &amp; Reserve Hub</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">Drill pay, TRICARE Reserve Select, points, and mobilization — the reserve-component picture before you choose a component</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Know Your Rights"
-          onClick={() => go("rights")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="clipboard" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Know Your Rights</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">SCRA, USERRA, and the MLA — the federal protections that start the day you sign, from the agencies that run them</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Partner Forces"
-          onClick={() => go("partners")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="flag" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Partner Forces</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The NATO grade codes and 17 allied rank profiles from each country&apos;s own official pages — recognition and courtesy basics for the joint world you&apos;re joining</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Songs, Anthem and Pledge plus Flags"
-          onClick={() => go("songs")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="flag" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Songs, Anthem &amp; Pledge + Flags</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The six service songs, the anthem and Pledge with their etiquette, the allies&apos; anthems in their native languages, and 24 flags — the ceremonial layer of the world you&apos;re joining</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Qualifications, Schools and Certifications"
-          onClick={() => go("quals")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="target" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Qualifications, Schools &amp; Certifications</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The quals and schools as aspirational reference — swim levels, weapons tables, UET and the helo dunker, Airborne, dive, SERE and the rest, with the qualifications and how to earn each one</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Special Forces and Elite Units"
-          onClick={() => go("specops")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="target" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Special Forces &amp; Elite Units</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The elite forces as aspirational reference — the qualifications the official recruiting pages publish and each pipeline&apos;s structure, branch tile by branch tile, flags and all</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Allied Special Forces"
-          onClick={() => go("alliedsf")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="target" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Allied Special Forces</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The allies&apos; special forces as aspirational reference — 17 countries in Partner Forces order, each at exactly the level its own government publishes, silences and flags included</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Connect with a Recruiter"
-          onClick={() => go("recruiters")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="users" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Connect with a Recruiter</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">Every branch&apos;s official recruiter door by path — forms, published phone and chat channels, and the Before You Sign prep cards. The forms live on the branches&apos; own sites; this app collects nothing</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Pay Charts and Rates"
-          onClick={() => go("paycharts")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="wallet" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Pay Charts &amp; Rates</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">The full 2026 DFAS basic pay tables — what each grade earns by years of service, before you sign</span>
-        </button>
-        <button
-          type="button"
-          aria-label="Open Chaplains and Religious Life — Accommodation"
-          onClick={() => go("chaplains")}
-          className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-        >
-          <span className="text-[var(--accent-word)]">
-            <NavIcon name="cross" size={28} />
-          </span>
-          <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Chaplains — Accommodation</span>
-          <span className="text-sm leading-snug text-[var(--dim)]">Religious accommodation under DoDI 1300.17, including the preaccession decision right for applicants</span>
-        </button>
-      </div>
+      {pins.atLimit ? (
+        <p className="mb-4 text-sm text-[var(--dim)]" role="status">
+          📌 You&apos;ve pinned {PIN_LIMIT} — that&apos;s the limit. Unpin one (here, or from the Pinned row on
+          Home) to pin another.
+        </p>
+      ) : null}
+      <button
+        type="button"
+        aria-label="Chat with Battle Buddy"
+        onClick={() => go("buddy")}
+        className="mb-4 flex w-full items-center gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4 text-left"
+      >
+        <span className="shrink-0 text-[var(--accent-word)]">
+          <NavIcon name="chat" size={30} />
+        </span>
+        <span>
+          <span className="font-display block text-lg font-bold leading-tight text-[var(--text)]">Battle Buddy</span>
+          <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">Ask the AI helper — answers from the public layer only, with the section named and linked</span>
+        </span>
+      </button>
+      <section aria-label="Career & PME" className="mb-6">
+        <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">Career & PME</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Qualifications, Schools and Certifications"
+            onClick={() => go("quals")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="target" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Qualifications, Schools &amp; Certifications</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The quals and schools as aspirational reference — swim levels, weapons tables, UET and the helo dunker, Airborne, dive, SERE and the rest, with the qualifications and how to earn each one</span>
+          </button>
+          <DestinationPinButton view="quals" title="Qualifications, Schools & Certifications" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Connect with a Recruiter"
+            onClick={() => go("recruiters")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="users" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Connect with a Recruiter</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">Every branch&apos;s official recruiter door by path — forms, published phone and chat channels, and the Before You Sign prep cards. The forms live on the branches&apos; own sites; this app collects nothing</span>
+          </button>
+          <DestinationPinButton view="recruiters" title="Connect with a Recruiter" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Guard & Reserve Hub"
+            onClick={() => go("reserve")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="shield" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Guard &amp; Reserve Hub</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">Drill pay, TRICARE Reserve Select, points, and mobilization — the reserve-component picture before you choose a component</span>
+          </button>
+          <DestinationPinButton view="reserve" title="Guard & Reserve Hub" />
+          </div>
+        </div>
+      </section>
+      <section aria-label="My Account" className="mb-6">
+        <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">My Account</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open My Binder"
+            onClick={() => go("binder")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="binder" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">My Binder</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">
+              {binder.items.length > 0
+                ? `${binder.items.length} card${binder.items.length === 1 ? "" : "s"} you've saved in Boot Camp, Becoming an Officer, and the Library`
+                : "Cards you save in Boot Camp and Becoming an Officer collect here"}
+            </span>
+          </button>
+          <DestinationPinButton view="binder" title="My Binder" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Benefits"
+            onClick={() => go("benefits")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="shield" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Benefits</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">VA &amp; DoD benefits, branch programs, and state help — fully open to future members</span>
+          </button>
+          <DestinationPinButton view="benefits" title="Benefits" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open What Changed"
+            onClick={() => go("whatchanged")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="news" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">What Changed</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">What&apos;s new in the book — and what got corrected — since your last visit. Members-only changes show as title-only lines, never dead links</span>
+          </button>
+          <DestinationPinButton view="whatchanged" title="What Changed" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open My Emergency Card"
+            onClick={() => go("emergency")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="cross" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">My Emergency Card</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">Emergency cards open with a member or spouse profile — this card explains why yours is locked for now</span>
+          </button>
+          <DestinationPinButton view="emergency" title="My Emergency Card" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Know Your Rights"
+            onClick={() => go("rights")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="clipboard" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Know Your Rights</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">SCRA, USERRA, and the MLA — the federal protections that start the day you sign, from the agencies that run them</span>
+          </button>
+          <DestinationPinButton view="rights" title="Know Your Rights" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Pay Charts and Rates"
+            onClick={() => go("paycharts")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="wallet" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Pay Charts &amp; Rates</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The full 2026 DFAS basic pay tables — what each grade earns by years of service, before you sign</span>
+          </button>
+          <DestinationPinButton view="paycharts" title="Pay Charts & Rates" />
+          </div>
+        </div>
+      </section>
+      <section aria-label="Field Tools" className="mb-6">
+        <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">Field Tools</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Weapons & Qualification"
+            onClick={() => go("weapons")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="target" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Weapons &amp; Qualification</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The 28 weapon-system fact files and every branch&apos;s annual qualification — public layer, open to you. Zeroing &amp; operator basics stay locked until you&apos;re serving</span>
+          </button>
+          <DestinationPinButton view="weapons" title="Weapons & Qualification" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Trails & Camping"
+            onClick={() => go("trails")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="tent" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Trails &amp; Camping</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The trails &amp; camping finder — platform search links, FamCamps, and the camping guides — fully open to future members and families</span>
+          </button>
+          <DestinationPinButton view="trails" title="Trails & Camping" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Partner Forces"
+            onClick={() => go("partners")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="flag" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Partner Forces</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The NATO grade codes and 17 allied rank profiles from each country&apos;s own official pages — recognition and courtesy basics for the joint world you&apos;re joining</span>
+          </button>
+          <DestinationPinButton view="partners" title="Partner Forces" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Special Forces and Elite Units"
+            onClick={() => go("specops")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="target" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Special Forces &amp; Elite Units</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The elite forces as aspirational reference — the qualifications the official recruiting pages publish and each pipeline&apos;s structure, branch tile by branch tile, flags and all</span>
+          </button>
+          <DestinationPinButton view="specops" title="Special Forces & Elite Units" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Allied Special Forces"
+            onClick={() => go("alliedsf")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="target" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Allied Special Forces</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The allies&apos; special forces as aspirational reference — 17 countries in Partner Forces order, each at exactly the level its own government publishes, silences and flags included</span>
+          </button>
+          <DestinationPinButton view="alliedsf" title="Allied Special Forces" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Fitness Calculators"
+            onClick={() => go("fitness")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="pulse" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Fitness Calculators</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">Score the branch tests you&apos;re training for — PFT/CFT points, AFT and PRT standards, PFRA, the PST and IFT screens, and allied tests</span>
+          </button>
+          <DestinationPinButton view="fitness" title="Fitness Calculators" />
+          </div>
+        </div>
+      </section>
+      <section aria-label="Traditions" className="mb-6">
+        <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">Traditions</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Songs, Anthem and Pledge plus Flags"
+            onClick={() => go("songs")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="flag" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Songs, Anthem &amp; Pledge + Flags</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The six service songs, the anthem and Pledge with their etiquette, the allies&apos; anthems in their native languages, and 24 flags — the ceremonial layer of the world you&apos;re joining</span>
+          </button>
+          <DestinationPinButton view="songs" title="Songs, Anthem & Pledge + Flags" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Chaplains and Religious Life — Accommodation"
+            onClick={() => go("chaplains")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="cross" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Chaplains — Accommodation</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">Religious accommodation under DoDI 1300.17, including the preaccession decision right for applicants</span>
+          </button>
+          <DestinationPinButton view="chaplains" title="Chaplains — Accommodation" />
+          </div>
+          <div className="relative">
+          <button
+            type="button"
+            aria-label="Open Lingo"
+            onClick={() => go("lingo")}
+            className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+          >
+            <span className="text-[var(--accent-word)]">
+              <NavIcon name="chat" size={28} />
+            </span>
+            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">Lingo</span>
+            <span className="text-sm leading-snug text-[var(--dim)]">The phonetic alphabet and the 172-word plain-English dictionary — fully open to future members and families</span>
+          </button>
+          <DestinationPinButton view="lingo" title="Lingo" />
+          </div>
+        </div>
+      </section>
       <LockedMembersGrid />
     </div>
   );
@@ -5509,6 +5897,57 @@ function DeadlinesView({ profile, goTo }: { profile: Profile; goTo: (v: View, an
 
 /* --------------------------------- Home --------------------------------- */
 
+/* ------------------------- Announcement banner ------------------------ */
+// The creator's one active announcement (Creator Portal → Controls),
+// rendered on Home above the fold. Dismissal is per profile and keyed
+// to the announcement id, so a new announcement always shows once.
+
+function AnnouncementBanner({ profileId }: { profileId: number }) {
+  const annQ = useQuery({ queryKey: ["active-announcement"], queryFn: () => api.getActiveAnnouncement({}) });
+  const ann = annQ.data?.announcement ?? null;
+  const storageKey = ann ? `bb-ann-dismissed:${profileId}:${ann.id}` : "";
+  const [dismissed, setDismissed] = useState(false);
+  if (!ann) return null;
+  let stored = false;
+  try {
+    stored = window.localStorage.getItem(storageKey) === "1";
+  } catch {
+    stored = false;
+  }
+  if (dismissed || stored) return null;
+  const toneCls =
+    ann.tone === "urgent"
+      ? "border-[var(--red)] bg-[var(--red-bg)]"
+      : ann.tone === "important"
+        ? "border-[var(--amber)] bg-[var(--amber-bg)]"
+        : "border-[var(--border)] bg-[var(--surface)]";
+  return (
+    <div className={`mb-4 rounded-[var(--radius)] border-2 p-4 ${toneCls}`} role="note" aria-label="Announcement from the creator">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-display text-base font-bold text-[var(--text)]">{ann.title}</p>
+          {ann.body ? <p className="mt-1 whitespace-pre-wrap text-sm text-[var(--text)]">{ann.body}</p> : null}
+        </div>
+        <button
+          type="button"
+          aria-label="Dismiss this announcement"
+          onClick={() => {
+            try {
+              window.localStorage.setItem(storageKey, "1");
+            } catch {
+              /* dismissal is best-effort in the prototype */
+            }
+            setDismissed(true);
+          }}
+          className="shrink-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm font-bold text-[var(--text)]"
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function HomeView({
   profile,
   go,
@@ -5531,6 +5970,8 @@ function HomeView({
   openPinned: (pin: PinItem) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [showAllForYou, setShowAllForYou] = useState(false);
+  const pinsState = usePins();
   const pendingQ = useQuery({
     queryKey: ["contributions", "pending"],
     queryFn: () => api.listContributions({ status: "pending", targetId: "" }),
@@ -5538,6 +5979,14 @@ function HomeView({
   const checkinsQ = useQuery({ queryKey: ["checkins"], queryFn: () => api.getCheckins({}) });
   const alertsQ = useQuery({ queryKey: ["alerts"], queryFn: () => api.getAlerts({}) });
   const unreadAlerts = alertsQ.data?.unreadCount ?? 0;
+  // The Outpost header badge is DERIVED from the same alerts payload
+  // the bell counts — the unread alerts in the "outpost" category (a
+  // proof waiting on the member's decision, an order shipped, and, for
+  // maker admins, orders waiting in the queue). No parallel counter:
+  // when those alerts are read, this badge clears with the bell's.
+  const outpostUnread = (alertsQ.data?.alerts ?? []).filter(
+    (a) => a.category === "outpost" && !a.read,
+  ).length;
   const today = checkinsQ.data?.checkins.find((c) => c.dayKey === todayKey());
   const pendingCount = pendingQ.data?.contributions.length ?? 0;
   const binderForYou = useBinder();
@@ -5571,6 +6020,32 @@ function HomeView({
   // For You "Next deadline" is the SOONEST dated card (F-9), not the
   // first card the generator emits.
   const nextDeadlineCard = soonestDeadlineCard(homeDeadlineCards) ?? homeDeadlineCards[0];
+  // Calm Home — the Today strip (homeCards.ts): today's check-in,
+  // the next deadline, and today's This Day headline. The strip
+  // ALWAYS shows: a source with nothing to report gets its honest
+  // fallback (not checked in yet, no dates set, or the calendar's
+  // nearest entry labeled as the closest — the same nearest-entry
+  // rule the standalone This Day card uses).
+  const thisDayToday = entriesForDate(new Date());
+  const thisDayNearest = thisDayToday.length === 0 ? nearestEntry(new Date()) : null;
+  const todayElements = buildTodayElements({
+    checkinLabel: today ? `Checked in: ${STATUS_LABEL[today.status]}` : null,
+    deadlineTitle: hasDates && nextDeadlineCard ? nextDeadlineCard.title : null,
+    deadlineSub: hasDates && nextDeadlineCard ? nextDeadlineCard.state : null,
+    historyTitle: thisDayToday[0] ? thisDayToday[0].title : null,
+    historySub: thisDayToday[0]
+      ? `${thisDayToday[0].yearLabel ?? thisDayToday[0].year} · ${thisDayToday[0].branch}`
+      : null,
+    historyNearestTitle: thisDayNearest ? thisDayNearest.entry.title : null,
+    historyNearestSub: thisDayNearest
+      ? `Closest in the calendar: ${formatMonthDay(thisDayNearest.monthDay)} (${relativeDays(thisDayNearest.deltaDays)})`
+      : null,
+  });
+  const todayDateLabel = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
   const easSoon = easWithinYear(profile.easDate);
   const easDays = daysUntilEas(profile.easDate);
 
@@ -5604,7 +6079,7 @@ function HomeView({
     { view: "switchbranches", title: "Switch Branches", blurb: "A different branch, not just a different job. Two paths: transfer while serving under DoDI 1300.04 with a DD Form 368 — started by the gaining service, signed by your service's personnel-center authority, not your unit commander, both services required to agree, no appeal, and the release expires — or separate first and rejoin as a prior-service applicant under the gaining branch's business rules. The reality checks lead: grade determination can cost you rank, your job may not exist or be open over there, prior-service seats are the smallest pile, DD214 codes gate everything, and clearance transfer is likely, not promised. Then each gaining branch's official door — Army USAREC rules and grade determination, Navy NAVET/OSVET and PRISE-R (other-service veterans enter with no rating), Marine Corps PSEP framed honestly as the route for former Marines, Space Force IST in announced windows, Air Force prior service and AFPC officer IST, and the Coast Guard's dedicated prior-service page — and a checklist that starts with the recruiter conversation. No quotas, caps, or open-job lists anywhere." },
     { view: "education", title: "Education Planner", blurb: "Turn your training into college credit: pull your JST or CCAF transcript, test out of classes with free DANTES-funded CLEP/DSST first attempts, stack TA and the GI Bill in the right order, and use your branch's degree programs." },
     { view: "warstories", title: "War Stories", blurb: "The stories behind the service: 13 documented accounts from official sources (Veterans History Project stories labeled as first-person recollections), 15 Medal of Honor profiles summarized from the official citations with the authoritative databases linked, and 9 most-decorated profiles presented unranked — because there is no official ranking. Plus member stories: yours can be submitted, and every one is reviewed before it publishes." },
-    { view: "traditions", title: "Traditions & Lore", blurb: "Why the flag folds 13 times (a ceremonial script — labeled TRADITION, not doctrine), the corrected Tomb guard timeline, three volleys that are NOT a 21-gun salute, the blood stripe the Corps itself calls “more fable than fact,” challenge-coin origins labeled LEGEND, and Hooah/Hooyah etymologies labeled DISPUTED. 30 cards in three groups — Flag & Honors, Branch Traditions, Culture & Custom — each with its honesty label showing and its official source linked." },
+    { view: "traditions", title: "Traditions & Lore", blurb: "Why the flag folds 13 times (a ceremonial script — labeled TRADITION, not doctrine), the corrected Tomb guard timeline, three volleys that are NOT a 21-gun salute, the blood stripe the Corps itself calls “more fable than fact,” challenge-coin origins labeled LEGEND, and Hooah/Hooyah etymologies labeled DISPUTED. 41 cards in five groups — Flag & Honors, the Oath of Enlistment (the full statutory text for all six branches), Branch Traditions, Culture & Custom, and Bugle Calls — each with its honesty label showing and its official source linked." },
     { view: "songs", title: "Songs, Anthem & Pledge + Flags", blurb: "The songs you'll stand for: all six service songs in full as the services publish them — the Army Song adoption conflict (1952 vs 1956) printed as a conflict, “Anchors Aweigh” carrying the Navy's own UNOFFICIAL label, the Air Force Song in its current 2020 text — plus the Star-Spangled Banner's first verse, the § 301(b) etiquette, the Pledge verbatim, the 17 allies' anthems opening in their native languages with an English side only where the government publishes one, and 24 flags with official descriptions and symbolism only where a government officially states it." },
     { view: "mailcall", title: "Mail Call", blurb: "Mailing to someone deployed, from official sources only: APO/FPO/DPO addressing exactly as USPS prints it — domestic prices, a specific named person, and never the foreign city or country — plus the free USPS Military Care Kit, the 2026 holiday send-by dates (Nov 4 Ground Advantage, Dec 9 First-Class/Priority, Dec 16 express — 2026 dates, republished every fall), the prohibited list and the lithium rule, what to send and what not to send, and the verified USO and Red Cross routes for reaching troops you don't know." },
     { view: "combat", title: "Hand-to-Hand Programs", blurb: "The MCMAP catalog belt by belt — every named technique, its category, and what it's for — plus Army Combatives levels and the other branches' programs. Curriculum structure only: train on the mat, under a certified instructor." },
@@ -5670,6 +6145,69 @@ function HomeView({
     .sort((a, b) => (a.rank < 0 ? 99 : a.rank) - (b.rank < 0 ? 99 : b.rank) || a.i - b.i)
     .map((x) => x.c);
 
+  // For You tiles as data (Calm Home): the same five/six doors the
+  // row has always carried — job, next deadline, partner (when the
+  // profile has one), installation, squad, Binder — rendered below
+  // as a grouped tile grid, first four up front, rest behind
+  // See all. Content and destinations are unchanged.
+  const forYouTiles: { key: string; ariaLabel: string; kicker: string; title: string; sub: string; onClick: () => void }[] = [
+    {
+      key: "job",
+      ariaLabel: "For you: your job",
+      kicker: "YOUR JOB",
+      title: myMos ? `${myMos.code} — ${myMos.title}` : "Set your job",
+      sub: myMos ? myMos.branch : "Add your job code to your profile",
+      onClick: () => (myMos ? openMos(myMos.id) : go("mos")),
+    },
+    {
+      key: "deadline",
+      ariaLabel: "For you: your next deadline",
+      kicker: "NEXT DEADLINE",
+      title: nextDeadlineCard ? nextDeadlineCard.title : "Set your dates",
+      sub: nextDeadlineCard ? nextDeadlineCard.state : "TAP, BDD, ID card — from your own dates",
+      onClick: () => go("deadlines"),
+    },
+    ...(profile.partnerBranch && profile.partnerBranch !== profile.branch
+      ? [
+          {
+            key: "partner",
+            ariaLabel: "For you: your partner's branch",
+            kicker: "YOUR PARTNER",
+            title: `${branchShort(profile.partnerBranch)} — your household`,
+            sub: `${profile.branch} + ${profile.partnerBranch} — Benefits shows both branches`,
+            onClick: () => go("benefits"),
+          },
+        ]
+      : []),
+    {
+      key: "installation",
+      ariaLabel: "For you: my installation",
+      kicker: "MY INSTALLATION",
+      title: profile.installationName || "Set your installation",
+      sub: "Its on-base guide, food, and services",
+      onClick: () => go("installation"),
+    },
+    {
+      key: "squad",
+      ariaLabel: "For you: my squad",
+      kicker: "MY SQUAD",
+      title: today ? `Checked in: ${STATUS_LABEL[today.status]}` : "Check in today",
+      sub: "Your daily check-in and your squad",
+      onClick: () => go("checkin"),
+    },
+    {
+      key: "binder",
+      ariaLabel: "For you: my Binder",
+      kicker: "MY BINDER",
+      title:
+        binderForYou.items.length > 0
+          ? `${binderForYou.items.length} saved card${binderForYou.items.length === 1 ? "" : "s"}`
+          : "Nothing saved yet",
+      sub: "Everything you've saved, in one place",
+      onClick: () => go("binder"),
+    },
+  ];
+
   return (
     <div>
       <header className="mb-4 flex items-center gap-3">
@@ -5678,6 +6216,23 @@ function HomeView({
           <p className="font-display text-2xl font-bold leading-tight text-[var(--text)]">Battle Book</p>
           <p className="text-sm font-semibold text-[var(--dim)]">Military Life</p>
         </div>
+        <button
+          type="button"
+          aria-label={
+            outpostUnread > 0
+              ? `Open The Outpost — ${outpostUnread} update${outpostUnread === 1 ? "" : "s"} waiting`
+              : "Open The Outpost"
+          }
+          onClick={() => go("outpost")}
+          className="relative rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 text-[var(--text)]"
+        >
+          <NavIcon name="store" size={24} />
+          {outpostUnread > 0 ? (
+            <span className="absolute -right-1.5 -top-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--red)] px-1 text-xs font-bold text-white">
+              {outpostUnread}
+            </span>
+          ) : null}
+        </button>
         <button
           type="button"
           aria-label={unreadAlerts > 0 ? `Open Alerts — ${unreadAlerts} unread` : "Open Alerts"}
@@ -5692,9 +6247,42 @@ function HomeView({
           ) : null}
         </button>
       </header>
-      <div className="mb-4">
+      {/* Calm Home: Search is the front door and stays — it sticks
+          to the top of the scroll so it is always one glance away,
+          and everything below it steps down in weight. */}
+      <div className="sticky top-0 z-30 mb-4 bg-[var(--bg)] pb-2 pt-1">
         <GlobalSearch id="global-search-home" onNavigate={onSearchHit} />
       </div>
+      <AnnouncementBanner profileId={profile.id} />
+      {/* Today strip (Calm Home, NEW): one quiet card — today's
+          check-in, the next deadline, today's history headline —
+          each tapping through to its own section. The strip
+          always shows: an element with nothing to report carries
+          its honest fallback (Not checked in today / Set your
+          dates / the calendar's closest entry, labeled as such). */}
+      <section aria-label="Today" className="mb-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-display text-base font-bold text-[var(--text)]">Today</h2>
+          <span className="text-sm font-semibold text-[var(--dim)]">{todayDateLabel}</span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {todayElements.map((el) => (
+            <button
+              key={el.key}
+              type="button"
+              aria-label={`Today: ${el.title}`}
+              onClick={() => go(el.key === "checkin" ? "checkin" : el.key === "deadline" ? "deadlines" : "thisday")}
+              className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface2)] p-3 text-left"
+            >
+              <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">{el.kicker}</span>
+              <span className="font-display mt-0.5 block text-base font-bold leading-tight text-[var(--text)]">
+                {el.title}
+              </span>
+              <span className="mt-0.5 block text-sm text-[var(--dim)]">{el.sub}</span>
+            </button>
+          ))}
+        </div>
+      </section>
       <button
         type="button"
         aria-label="Chat with Battle Buddy"
@@ -5712,13 +6300,23 @@ function HomeView({
           </span>
         </span>
       </button>
-      {/* Discover (Dec 4, 2026): the rotating showcase — one item
-          from anywhere in the book at a time, 8 seconds each, mixed
-          across sections, tap to open it where it lives. The pool
-          derives from the global search index (discover.ts) and the
-          taps ride the same onSearchHit handler search uses. */}
-      <DiscoverCarousel id="discover-home" profile={profile} onNavigate={onSearchHit} />
-      <WhatChangedCard profile={profile} go={go} />
+      {/* Continue (Calm Home, NEW): the most recent in-progress
+          book, Bible position, flashcard deck, or saved run —
+          recorded by the resume save-points themselves (see
+          homeCards.ts). Renders nothing when nothing is in
+          progress. Discover and What Changed moved BELOW the
+          Essentials/For You zone in this reorganization — both
+          still live on Home, calmer and lower. */}
+      <HomeContinueCard profile={profile} onSearchHit={onSearchHit} />
+      {/* Pinned row (Pin to Home, Nov 10, 2026): the profile's own
+          pinned cards. The member shell opens every view, so no
+          whitelist filter applies here. Calm Home placement: the
+          row sits in its own zone between Continue and the profile
+          block (it used to trail the Outpost card), and it renders
+          ONLY when the profile actually has pins — with none, Home
+          stays quiet (the pin tip still lives in More and on the
+          other shells' rows). */}
+      {pinsState.pins.length > 0 ? <PinnedRow allowedViews={null} onOpen={openPinned} /> : null}
       <section aria-label="Your profile" className="rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-5">
         <MastheadBand />
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -5767,104 +6365,101 @@ function HomeView({
         ) : null}
       </section>
 
-      {/* Pinned row (Pin to Home, Nov 10, 2026): the profile's own
-          pinned cards, ABOVE For You. The member shell opens every
-          view, so no whitelist filter applies here. With no pins,
-          PinnedRow renders only the one-line hint. */}
-      <PinnedRow allowedViews={null} onOpen={openPinned} />
+      {/* The Outpost on Home (Dec 5, 2026): the shop moved up from
+          More → Field Tools to a featured Home card, alongside the
+          storefront icon in the header beside the bell. The More tile
+          stays as a second door. The update line reuses the same
+          derived outpostUnread count as the header badge — order and
+          proof alerts from the alerts payload, no parallel counter. */}
+      <button
+        type="button"
+        aria-label={
+          outpostUnread > 0
+            ? `Open The Outpost — ${outpostUnread} update${outpostUnread === 1 ? "" : "s"} waiting`
+            : "Open The Outpost"
+        }
+        onClick={() => go("outpost")}
+        className="mt-4 flex w-full items-center gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4 text-left"
+      >
+        <span className="shrink-0 text-[var(--accent-word)]">
+          <NavIcon name="store" size={30} />
+        </span>
+        <span className="flex-1">
+          <span className="font-display flex flex-wrap items-center gap-2 text-lg font-bold leading-tight text-[var(--text)]">
+            The Outpost
+            {outpostUnread > 0 ? (
+              <span className="rounded-full bg-[var(--red)] px-2 py-0.5 text-xs font-bold text-white">
+                {outpostUnread} update{outpostUnread === 1 ? "" : "s"} waiting
+              </span>
+            ) : null}
+          </span>
+          <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">
+            Battle Book&apos;s shop — original-design coins, shirts, and patches, custom gear proofed before
+            it&apos;s made, and Gear Search for outside stores.
+          </span>
+          <span className="mt-1 block text-sm font-bold text-[var(--accent-word)]">Open The Outpost →</span>
+        </span>
+      </button>
 
-      {/* For You row (ux-reorg.md §B.3): five compact doors driven by
-          the profile itself — your job, your next deadline, your
-          installation, your squad's check-in, your Binder. */}
+      {/* For You (ux-reorg.md §B.3, Calm Home presentation): the
+          same profile-driven doors the horizontal row carried —
+          your job, your next deadline, your partner, your
+          installation, your squad, your Binder — now a grouped
+          tile grid: the first four up front, the rest behind
+          See all. Tiles are built as data above (forYouTiles);
+          content and destinations are unchanged. */}
       <section aria-label="For you" className="mt-5">
         <h2 className="font-display mb-3 text-xl font-bold text-[var(--text)]">For you</h2>
-        <div className="flex gap-3 overflow-x-auto pb-1">
-          <button
-            type="button"
-            aria-label="For you: your job"
-            onClick={() => (myMos ? openMos(myMos.id) : go("mos"))}
-            className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">YOUR JOB</span>
-            <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
-              {myMos ? `${myMos.code} — ${myMos.title}` : "Set your job"}
-            </span>
-            <span className="mt-0.5 block text-sm text-[var(--dim)]">{myMos ? myMos.branch : "Add your job code to your profile"}</span>
-          </button>
-          <button
-            type="button"
-            aria-label="For you: your next deadline"
-            onClick={() => go("deadlines")}
-            className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">NEXT DEADLINE</span>
-            <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
-              {nextDeadlineCard ? nextDeadlineCard.title : "Set your dates"}
-            </span>
-            <span className="mt-0.5 block text-sm text-[var(--dim)]">
-              {nextDeadlineCard ? nextDeadlineCard.state : "TAP, BDD, ID card — from your own dates"}
-            </span>
-          </button>
-          {profile.partnerBranch && profile.partnerBranch !== profile.branch ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(showAllForYou ? forYouTiles : forYouTiles.slice(0, 4)).map((t) => (
             <button
+              key={t.key}
               type="button"
-              aria-label="For you: your partner's branch"
-              onClick={() => go("benefits")}
-              className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+              aria-label={t.ariaLabel}
+              onClick={t.onClick}
+              className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
             >
-              <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">YOUR PARTNER</span>
+              <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">{t.kicker}</span>
               <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
-                {branchShort(profile.partnerBranch)} — your household
+                {t.title}
               </span>
-              <span className="mt-0.5 block text-sm text-[var(--dim)]">
-                {profile.branch} + {profile.partnerBranch} — Benefits shows both branches
-              </span>
+              <span className="mt-0.5 block text-sm text-[var(--dim)]">{t.sub}</span>
             </button>
-          ) : null}
-          <button
-            type="button"
-            aria-label="For you: my installation"
-            onClick={() => go("installation")}
-            className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">MY INSTALLATION</span>
-            <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
-              {profile.installationName || "Set your installation"}
-            </span>
-            <span className="mt-0.5 block text-sm text-[var(--dim)]">Its on-base guide, food, and services</span>
-          </button>
-          <button
-            type="button"
-            aria-label="For you: my squad"
-            onClick={() => go("checkin")}
-            className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">MY SQUAD</span>
-            <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
-              {today ? `Checked in: ${STATUS_LABEL[today.status]}` : "Check in today"}
-            </span>
-            <span className="mt-0.5 block text-sm text-[var(--dim)]">Your daily check-in and your squad</span>
-          </button>
-          <button
-            type="button"
-            aria-label="For you: my Binder"
-            onClick={() => go("binder")}
-            className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">MY BINDER</span>
-            <span className="font-display mt-1 block text-base font-bold leading-tight text-[var(--text)]">
-              {binderForYou.items.length > 0 ? `${binderForYou.items.length} saved card${binderForYou.items.length === 1 ? "" : "s"}` : "Nothing saved yet"}
-            </span>
-            <span className="mt-0.5 block text-sm text-[var(--dim)]">Everything you've saved, in one place</span>
-          </button>
+          ))}
         </div>
+        {forYouTiles.length > 4 ? (
+          <button
+            type="button"
+            aria-label={showAllForYou ? "Show fewer For you tiles" : "See all For you tiles"}
+            onClick={() => setShowAllForYou((v) => !v)}
+            className="mt-3 text-sm font-bold text-[var(--accent-word)]"
+          >
+            {showAllForYou ? "See less ↑" : `See all ${forYouTiles.length} →`}
+          </button>
+        ) : null}
       </section>
 
       {/* Essentials lane (Nov 10, 2026): curated per track in
           essentials.tsx — below For You, above In the field (which
           is untouched). Every card opens its real destination via
-          the same `go` routing as the browse cards below. */}
-      <EssentialsLane track="member" go={(v) => go(v as View)} />
+          the same `go` routing as the browse cards below. Calm
+          Home: the member Home renders the GROUPED variant (tile
+          grid + See all); the lane itself is unchanged and the
+          spouse/future shells still get it. */}
+      <EssentialsLane track="member" variant="grouped" go={(v) => go(v as View)} />
+
+      {/* Discover (Dec 4, 2026), relocated by Calm Home: the
+          rotating showcase — one item from anywhere in the book at
+          a time, 8 seconds each, mixed across sections, tap to
+          open it where it lives. It used to sit directly under
+          Battle Buddy shouting at full weight; it now lives below
+          Essentials/For You in its calmer presentation. All 48
+          slides and the branch scoping are unchanged — the pool
+          still derives from the global search index (discover.ts)
+          and taps ride the same onSearchHit handler search uses. */}
+      <div className="mt-5">
+        <DiscoverCarousel id="discover-home" profile={profile} onNavigate={onSearchHit} calm />
+      </div>
 
       {/* In the field (Nov 10, 2026): Field Tools and Fieldcraft
           surfaced on Home at Christian's call — both were previously
@@ -6110,6 +6705,15 @@ function HomeView({
         </button>
       </div>
 
+      {/* What Changed (Calm Home placement): the same compact
+          entry card it has always been — icon, badge, one line —
+          now sitting quietly at the foot of Home above the crisis
+          line, instead of up under Battle Buddy. Its page, badge
+          math, and content are unchanged. */}
+      <div className="mt-4">
+        <WhatChangedCard profile={profile} go={go} />
+      </div>
+
       <a
         href="tel:988"
         aria-label="Call 988 Suicide and Crisis Lifeline, Veterans press 1"
@@ -6118,6 +6722,102 @@ function HomeView({
         988 Suicide &amp; Crisis Lifeline — Veterans, press 1
       </a>
     </div>
+  );
+}
+
+/**
+ * Continue (Calm Home, NEW): pick up where you left off. Reads the
+ * bb-continue record (homeCards.ts) the resume save-points write —
+ * the book readers' page store, the Bible position store, the
+ * EPME4000 flashcard marks, the Run Tracker's save — and offers
+ * the single most recently touched item. A book opens its reader
+ * right here on Home, resumed at the saved page; a Bible position,
+ * a flashcard deck, and the Run Tracker ride the same search-hit
+ * routing a search result uses, so they land exactly where search
+ * lands them (and the readers resume from their own stores).
+ * Renders nothing when nothing is in progress, or when the
+ * recorded book no longer exists.
+ */
+function HomeContinueCard({
+  profile,
+  onSearchHit,
+}: {
+  profile: Profile;
+  onSearchHit: (hit: SearchHit) => void;
+}) {
+  const [item, setItem] = useState<ContinueItem | null>(() => readContinue(profile.id));
+  const [readerOpen, setReaderOpen] = useState(false);
+  if (!item) return null;
+  const book =
+    item.kind === "book" ? (GUIDE_BOOKS[item.id] ?? LIBRARY_BOOKS[item.id]) : undefined;
+  if (item.kind === "book" && !book) return null;
+  const kicker =
+    item.kind === "book"
+      ? "CONTINUE READING"
+      : item.kind === "bible"
+        ? "CONTINUE IN THE BIBLE"
+        : item.kind === "deck"
+          ? "CONTINUE STUDYING"
+          : "CONTINUE TRAINING";
+  const tap = () => {
+    if (item.kind === "book") {
+      setReaderOpen(true);
+    } else if (item.kind === "bible") {
+      onSearchHit({
+        section: "Bible",
+        view: "library",
+        title: item.label,
+        summary: "Pick up where you left off — the reader opens at your saved chapter.",
+        libraryId: item.id,
+      });
+    } else if (item.kind === "deck") {
+      onSearchHit({
+        section: "PME & Leadership Schools",
+        view: "pme",
+        title: item.label,
+        summary: "Pick up where you left off — your marks are kept on this device.",
+        anchor: item.anchor,
+        branch: "Marine Corps",
+      });
+    } else {
+      onSearchHit({
+        section: "Fitness Calculators",
+        view: "fitness",
+        title: "Run Tracker",
+        summary: "Pick up where you left off — your saved runs and the tracker.",
+        fitTile: "runs",
+      });
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`Continue: ${item.label}`}
+        onClick={tap}
+        className="mb-4 flex w-full items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-bold tracking-widest text-[var(--dim)]">{kicker}</span>
+          <span className="font-display mt-0.5 block truncate text-lg font-bold leading-tight text-[var(--text)]">
+            {item.label}
+          </span>
+          <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">{item.detail}</span>
+        </span>
+        <span className="shrink-0 text-sm font-bold text-[var(--accent-word)]">Resume →</span>
+      </button>
+      {readerOpen && book ? (
+        <GuideReader
+          book={book}
+          title={item.label}
+          label={GUIDE_BOOKS[item.id] ? "STUDY BOOK" : "LIBRARY"}
+          onClose={() => {
+            setReaderOpen(false);
+            setItem(readContinue(profile.id));
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -6745,11 +7445,11 @@ function ContributionForm({
       <p className="rounded-[var(--radius)] bg-[var(--red-bg)] p-3 text-sm font-semibold text-[var(--red)]">{UNCLASSIFIED_RULE}</p>
       <div>
         <label htmlFor={`cf-title-${targetId}`} className={labelCls}>Title</label>
-        <input id={`cf-title-${targetId}`} aria-label="Contribution title" value={title} onChange={(e) => setTitle(e.target.value)} required minLength={3} className={inputCls} placeholder="What are you adding or correcting?" />
+        <input id={`cf-title-${targetId}`} aria-label="Contribution title" {...FIELDS.submitContribution.title} value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="What are you adding or correcting?" />
       </div>
       <div>
         <label htmlFor={`cf-body-${targetId}`} className={labelCls}>Details</label>
-        <textarea id={`cf-body-${targetId}`} aria-label="Contribution details" value={body} onChange={(e) => setBody(e.target.value)} required minLength={10} rows={4} className={inputCls} placeholder="The information, in your own words…" />
+        <textarea id={`cf-body-${targetId}`} aria-label="Contribution details" {...FIELDS.submitContribution.body} value={body} onChange={(e) => setBody(e.target.value)} rows={4} className={inputCls} placeholder="The information, in your own words…" />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -6761,7 +7461,7 @@ function ContributionForm({
         </div>
         <div>
           <label htmlFor={`cf-src-${targetId}`} className={labelCls}>Source link (for OFFICIAL)</label>
-          <input id={`cf-src-${targetId}`} aria-label="Source link" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} className={inputCls} placeholder="https://…" />
+          <input id={`cf-src-${targetId}`} aria-label="Source link" {...FIELDS.submitContribution.sourceUrl} value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} className={inputCls} placeholder="https://…" />
         </div>
       </div>
       {submit.isSuccess ? (
@@ -6775,6 +7475,80 @@ function ContributionForm({
         <button type="button" aria-label="Cancel contribution" onClick={() => setOpen(false)} className={btnGhost}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+function ReportContributionButton({ contribution }: { contribution: Contribution }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<"spam" | "harassment" | "unsafe_or_private_info" | "wrong_information" | "impersonation" | "offensive_content" | "other">("wrong_information");
+  const [details, setDetails] = useState("");
+  const [sent, setSent] = useState(false);
+  const report = useMutation({
+    mutationFn: () =>
+      api.reportTarget({
+        targetType: "contribution",
+        targetId: String(contribution.id),
+        targetProfileId: null,
+        reason,
+        details: details.trim(),
+      }),
+    onSuccess: () => {
+      setSent(true);
+      void queryClient.invalidateQueries({ queryKey: ["my-feedback"] });
+    },
+  });
+  if (sent) {
+    return <p className="mt-2 text-xs font-semibold text-[var(--accent-word)]" role="status">Reported — the creator will review it. Thank you.</p>;
+  }
+  if (!open) {
+    return (
+      <button
+        type="button"
+        aria-label={`Report field note ${contribution.title}`}
+        onClick={() => setOpen(true)}
+        className="mt-2 text-xs font-bold text-[var(--dim)] underline"
+      >
+        Report
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
+      <label htmlFor={`report-reason-${contribution.id}`} className={labelCls}>Why are you reporting this?</label>
+      <select
+        id={`report-reason-${contribution.id}`}
+        aria-label="Report reason"
+        value={reason}
+        onChange={(e) => setReason(e.target.value as typeof reason)}
+        className={inputCls}
+      >
+        <option value="wrong_information">Wrong information</option>
+        <option value="unsafe_or_private_info">Unsafe or private information</option>
+        <option value="offensive_content">Offensive content</option>
+        <option value="spam">Spam</option>
+        <option value="harassment">Harassment</option>
+        <option value="impersonation">Impersonation</option>
+        <option value="other">Other</option>
+      </select>
+      <label htmlFor={`report-details-${contribution.id}`} className={`${labelCls} mt-2`}>Details (optional)</label>
+      <textarea
+        {...FIELDS.reportTarget.details}
+        id={`report-details-${contribution.id}`}
+        aria-label="Report details"
+        value={details}
+        onChange={(e) => setDetails(e.target.value)}
+        rows={2}
+        className={inputCls}
+      />
+      <div className="mt-2 flex gap-2">
+        <button type="button" aria-label="Send report" disabled={report.isPending} onClick={() => report.mutate()} className={btnPrimary}>
+          {report.isPending ? "Sending…" : "Send report"}
+        </button>
+        <button type="button" aria-label="Cancel report" onClick={() => setOpen(false)} className={btnGhost}>Cancel</button>
+      </div>
+      {report.isError ? <p className="mt-2 text-sm text-[var(--red)]" role="alert">That report couldn&apos;t be sent. Try again.</p> : null}
+    </div>
   );
 }
 
@@ -6802,6 +7576,7 @@ function FieldNotes({ targetId }: { targetId: string }) {
               Source
             </a>
           ) : null}
+          <ReportContributionButton contribution={n} />
         </article>
       ))}
     </div>
@@ -7350,6 +8125,21 @@ function ReviewView({ goBack }: { goBack: () => void }) {
         title="Review Queue"
         sub="The verification gate. Submissions sit here as PENDING — invisible on public pages — until a reviewer approves them. Approved items appear as OFFICIAL or FIELD NOTE on the entry they belong to."
       />
+      <p className="mb-4 text-sm text-[var(--dim)]">
+        Reviews now live in the{" "}
+        <button
+          type="button"
+          aria-label="Open the Approvals queue in the Creator Portal"
+          onClick={() => {
+            window.location.hash = "#/creator";
+            window.location.reload();
+          }}
+          className="font-bold text-[var(--accent-word)] underline"
+        >
+          Creator Portal — Approvals
+        </button>{" "}
+        (creator sign-in required). This in-app list stays as a read of the same queue.
+      </p>
       <p className="mb-4 rounded-[var(--radius)] bg-[var(--red-bg)] p-3 text-sm font-semibold text-[var(--red)]">{UNCLASSIFIED_RULE}</p>
       {allQ.isPending ? <p className="text-base text-[var(--dim)]">Loading the queue…</p> : null}
       {pending.length === 0 && !allQ.isPending ? (
@@ -7516,7 +8306,7 @@ function WarStoryReviewCard({ story }: { story: MemberStory }) {
       <p className="mt-2 whitespace-pre-wrap text-base text-[var(--text)]">{story.body}</p>
       <div className="mt-3">
         <label htmlFor={`ws-note-${story.id}`} className={labelCls}>Return reason (used when returning to the author)</label>
-        <input id={`ws-note-${story.id}`} aria-label={`Return reason for ${story.title}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={inputCls} placeholder="e.g., Names a living service member without consent — refer by role or first name only" />
+        <input id={`ws-note-${story.id}`} aria-label={`Return reason for ${story.title}`} {...FIELDS.reviewWarStory.note} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="e.g., Names a living service member without consent — refer by role or first name only" />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" aria-label={`Approve and publish war story ${story.title}`} disabled={review.isPending} onClick={() => review.mutate("approved")} className={btnPrimary}>
@@ -7604,7 +8394,7 @@ function TributeReviewCard({ tribute }: { tribute: MemberTribute }) {
       </p>
       <div className="mt-3">
         <label htmlFor={`tribute-note-${tribute.id}`} className={labelCls}>Return reason (used when returning to the member)</label>
-        <input id={`tribute-note-${tribute.id}`} aria-label={`Return reason for tribute to ${tribute.name}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={inputCls} placeholder="e.g., A date needs checking against the record before this can publish" />
+        <input id={`tribute-note-${tribute.id}`} aria-label={`Return reason for tribute to ${tribute.name}`} {...FIELDS.reviewTribute.note} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="e.g., A date needs checking against the record before this can publish" />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" aria-label={`Approve and publish tribute to ${tribute.name}`} disabled={review.isPending} onClick={() => review.mutate("approved")} className={btnPrimary}>
@@ -7704,7 +8494,7 @@ function MentorReviewCard({ mentor }: { mentor: MemberMentor }) {
       <p className="mt-2 whitespace-pre-wrap text-base text-[var(--text)]">{mentor.bio}</p>
       <div className="mt-3">
         <label htmlFor={`mentor-note-${mentor.id}`} className={labelCls}>Return reason (used when returning to the member)</label>
-        <input id={`mentor-note-${mentor.id}`} aria-label={`Return reason for mentor listing by ${mentor.displayName}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={inputCls} placeholder="e.g., Listing includes a phone number — contact stays inside the app" />
+        <input id={`mentor-note-${mentor.id}`} aria-label={`Return reason for mentor listing by ${mentor.displayName}`} {...FIELDS.reviewMentor.note} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="e.g., Listing includes a phone number — contact stays inside the app" />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" aria-label={`Approve and publish mentor listing by ${mentor.displayName}`} disabled={review.isPending} onClick={() => review.mutate("approved")} className={btnPrimary}>
@@ -10012,13 +10802,16 @@ function InstallationView({ profile, go }: { profile: Profile; go: (v: View) => 
   const [changing, setChanging] = useState(false);
   const spouse = profile.track === "spouse";
   const entry = profile.installationSlug ? findInstallation(profile.installationSlug) : undefined;
+  const [setError, setSetError] = useState("");
   const setMut = useMutation({
     mutationFn: (e: InstallationEntry | null) =>
       api.setInstallation({ slug: e?.slug ?? "", name: e?.name ?? "" }),
     onSuccess: () => {
+      setSetError("");
       setChanging(false);
       void queryClient.invalidateQueries();
     },
+    onError: (e) => setSetError(e instanceof Error ? e.message : ""),
   });
 
   if (profile.track === "future") {
@@ -10111,9 +10904,9 @@ function InstallationView({ profile, go }: { profile: Profile; go: (v: View) => 
               Clear
             </button>
           </div>
-          {setMut.isError ? (
+          {setError ? (
             <p role="alert" className="mt-2 text-sm font-semibold text-[var(--red)]">
-              That didn&apos;t save — try again. {setMut.error instanceof Error ? setMut.error.message : ""}
+              That didn&apos;t save — try again. {setError}
             </p>
           ) : null}
         </section>
@@ -10135,9 +10928,9 @@ function InstallationView({ profile, go }: { profile: Profile; go: (v: View) => 
               pending={setMut.isPending}
             />
           </div>
-          {setMut.isError ? (
+          {setError ? (
             <p role="alert" className="mt-2 text-sm font-semibold text-[var(--red)]">
-              That didn&apos;t save — try again. {setMut.error instanceof Error ? setMut.error.message : ""}
+              That didn&apos;t save — try again. {setError}
             </p>
           ) : null}
           {entry ? (
@@ -11689,6 +12482,7 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
   const [medications, setMedications] = useState("");
   const [note, setNote] = useState("");
 
+  const [saveFailed, setSaveFailed] = useState(false);
   const saveM = useMutation({
     mutationFn: () =>
       api.saveEmergencyCard({
@@ -11704,9 +12498,11 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
         note,
       }),
     onSuccess: () => {
+      setSaveFailed(false);
       void queryClient.invalidateQueries({ queryKey: ["emergencyCard"] });
       setEditing(false);
     },
+    onError: () => setSaveFailed(true),
   });
 
   if (profile.track === "future") {
@@ -11873,8 +12669,8 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                     aria-label={`Emergency contact ${i + 1} name`}
                     className={inputCls}
                     type="text"
+                    {...FIELDS.saveEmergencyCard.contacts.name}
                     value={contacts[i]?.name ?? ""}
-                    maxLength={80}
                     onChange={(e) => setContact(i, { name: e.target.value })}
                   />
                 </div>
@@ -11886,8 +12682,8 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                       aria-label={`Emergency contact ${i + 1} relationship`}
                       className={inputCls}
                       type="text"
+                      {...FIELDS.saveEmergencyCard.contacts.relationship}
                       value={contacts[i]?.relationship ?? ""}
-                      maxLength={60}
                       placeholder="Spouse, parent, friend…"
                       onChange={(e) => setContact(i, { relationship: e.target.value })}
                     />
@@ -11898,9 +12694,9 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                       id={`ec-phone-${i}`}
                       aria-label={`Emergency contact ${i + 1} phone`}
                       className={inputCls}
+                      {...FIELDS.saveEmergencyCard.contacts.phone}
                       type="tel"
                       value={contacts[i]?.phone ?? ""}
-                      maxLength={40}
                       placeholder="555-010-1234"
                       onChange={(e) => setContact(i, { phone: e.target.value })}
                     />
@@ -11915,8 +12711,8 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                 aria-label="Unit or command"
                 className={inputCls}
                 type="text"
+                {...FIELDS.saveEmergencyCard.unitCommand}
                 value={unitCommand}
-                maxLength={120}
                 onChange={(e) => setUnitCommand(e.target.value)}
               />
             </div>
@@ -11927,8 +12723,8 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                 aria-label="Blood type, self-reported"
                 className={inputCls}
                 type="text"
+                {...FIELDS.saveEmergencyCard.bloodType}
                 value={bloodType}
-                maxLength={20}
                 placeholder="e.g. O positive"
                 onChange={(e) => setBloodType(e.target.value)}
               />
@@ -11944,8 +12740,8 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                 aria-label="Allergies"
                 className={inputCls}
                 rows={2}
+                {...FIELDS.saveEmergencyCard.allergies}
                 value={allergies}
-                maxLength={500}
                 onChange={(e) => setAllergies(e.target.value)}
               />
             </div>
@@ -11956,8 +12752,8 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                 aria-label="Medications note"
                 className={inputCls}
                 rows={2}
+                {...FIELDS.saveEmergencyCard.medications}
                 value={medications}
-                maxLength={500}
                 onChange={(e) => setMedications(e.target.value)}
               />
             </div>
@@ -11968,13 +12764,13 @@ function EmergencyCardView({ profile }: { profile: Profile }) {
                 aria-label="Free note"
                 className={inputCls}
                 rows={2}
+                {...FIELDS.saveEmergencyCard.note}
                 value={note}
-                maxLength={1000}
                 placeholder="Anything else a responder or your contacts should know"
                 onChange={(e) => setNote(e.target.value)}
               />
             </div>
-            {saveM.error ? (
+            {saveFailed ? (
               <p className="text-base text-[var(--red)]">Could not save your card. Check your connection and try again — what you typed is still here.</p>
             ) : null}
             <div className="flex flex-wrap gap-2">
@@ -13464,6 +14260,7 @@ function ClaimForm({
   const [filedDate, setFiledDate] = useState(claim?.filedDate ?? "");
   const [examDate, setExamDate] = useState(claim?.examDate ?? "");
   const [notes, setNotes] = useState(claim?.notes ?? "");
+  const [labelError, setLabelError] = useState("");
 
   const canSubmit = label.trim().length > 0;
 
@@ -13489,7 +14286,12 @@ function ClaimForm({
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (canSubmit) save.mutate();
+    if (!canSubmit) {
+      setLabelError("Give the claim a short label first — what it's for, in your own words.");
+      return;
+    }
+    setLabelError("");
+    save.mutate();
   }
 
   return (
@@ -13514,12 +14316,20 @@ function ClaimForm({
           id="claim-label"
           type="text"
           aria-label="Claim label — what the claim is for"
+          {...FIELDS.addClaim.label}
           value={label}
-          onChange={(e) => setLabel(e.target.value)}
+          onChange={(e) => {
+            setLabel(e.target.value);
+            setLabelError("");
+          }}
           placeholder="e.g., Left knee"
-          maxLength={140}
           className={inputCls}
         />
+        {labelError ? (
+          <p className="mt-1 text-sm font-semibold text-[var(--red)]" role="alert">
+            {labelError}
+          </p>
+        ) : null}
       </div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -13610,10 +14420,10 @@ function ClaimForm({
         <textarea
           id="claim-notes"
           aria-label="Claim notes"
+          {...FIELDS.addClaim.notes}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           rows={3}
-          maxLength={2000}
           placeholder="Anything you want to remember about this claim — rep's name, what you're waiting on, what you sent and when."
           className={inputCls}
         />
@@ -15383,6 +16193,7 @@ function linkifyPlanText(text: string, onOpen: (id: string) => void): ReactNode 
 function PlanDisplay({ result, onOpenExercise }: { result: PlanResult; onOpenExercise?: (id: string) => void }) {
   const queryClient = useQueryClient();
   const [logTitle, setLogTitle] = useState("");
+  const [logTitleError, setLogTitleError] = useState("");
   const [logDetail, setLogDetail] = useState("");
   const addLog = useMutation({
     mutationFn: () => api.addWorkoutLog({ dayLabel: "", title: logTitle, detail: logDetail }),
@@ -15440,17 +16251,27 @@ function PlanDisplay({ result, onOpenExercise }: { result: PlanResult; onOpenExe
         className="mt-4 space-y-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          if (logTitle.trim()) addLog.mutate();
+          if (!logTitle.trim()) {
+            setLogTitleError("Name the workout first — what you did, in a few words.");
+            return;
+          }
+          setLogTitleError("");
+          addLog.mutate();
         }}
       >
         <p className="font-display text-base font-bold text-[var(--text)]">Log a workout from this plan</p>
         <div>
           <label htmlFor="wl-title" className={labelCls}>Workout</label>
-          <input id="wl-title" aria-label="Workout title" value={logTitle} onChange={(e) => setLogTitle(e.target.value)} className={inputCls} placeholder="e.g., Day 1 — pull-up strength" />
+          <input id="wl-title" aria-label="Workout title" {...FIELDS.addWorkoutLog.title} value={logTitle} onChange={(e) => { setLogTitle(e.target.value); setLogTitleError(""); }} className={inputCls} placeholder="e.g., Day 1 — pull-up strength" />
+          {logTitleError ? (
+            <p className="mt-1 text-sm font-semibold text-[var(--red)]" role="alert">
+              {logTitleError}
+            </p>
+          ) : null}
         </div>
         <div>
           <label htmlFor="wl-detail" className={labelCls}>Notes / numbers</label>
-          <input id="wl-detail" aria-label="Workout notes" value={logDetail} onChange={(e) => setLogDetail(e.target.value)} className={inputCls} placeholder="Sets, reps, times — what you actually did" />
+          <input id="wl-detail" aria-label="Workout notes" {...FIELDS.addWorkoutLog.detail} value={logDetail} onChange={(e) => setLogDetail(e.target.value)} className={inputCls} placeholder="Sets, reps, times — what you actually did" />
         </div>
         <button type="submit" aria-label="Add workout log entry" disabled={addLog.isPending || !logTitle.trim()} className={btnPrimary}>
           Log workout
@@ -15747,7 +16568,7 @@ function ShareStoryForm({ profile }: { profile: Profile }) {
       </div>
       <div>
         <label htmlFor="ws-title" className={labelCls}>Title</label>
-        <input id="ws-title" aria-label="Story title" value={title} onChange={(e) => setTitle(e.target.value)} required minLength={3} maxLength={140} className={inputCls} placeholder="A plain title — no unit designators for current or recent units" />
+        <input id="ws-title" aria-label="Story title" {...FIELDS.submitWarStory.title} value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="A plain title — no unit designators for current or recent units" />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -15769,7 +16590,7 @@ function ShareStoryForm({ profile }: { profile: Profile }) {
       </div>
       <div>
         <label htmlFor="ws-era-detail" className={labelCls}>Era detail (optional)</label>
-        <input id="ws-era-detail" aria-label="Story era detail" value={eraDetail} onChange={(e) => setEraDetail(e.target.value)} maxLength={120} className={inputCls} placeholder="e.g., 2004–2005 — no operation dates for current or recent service" />
+        <input id="ws-era-detail" aria-label="Story era detail" {...FIELDS.submitWarStory.eraDetail} value={eraDetail} onChange={(e) => setEraDetail(e.target.value)} className={inputCls} placeholder="e.g., 2004–2005 — no operation dates for current or recent service" />
       </div>
       <div>
         <label htmlFor="ws-category" className={labelCls}>Category (exactly one)</label>
@@ -15796,14 +16617,14 @@ function ShareStoryForm({ profile }: { profile: Profile }) {
       {displayChoice !== "anonymous" ? (
         <div>
           <label htmlFor="ws-display-name" className={labelCls}>{nameLabel}</label>
-          <input id="ws-display-name" aria-label="Display name as it should appear" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={80} className={inputCls} placeholder={displayChoice === "callsign" ? "e.g., Reaper" : "As it should appear on your story"} />
+          <input id="ws-display-name" aria-label="Display name as it should appear" {...FIELDS.submitWarStory.displayName} value={displayName} onChange={(e) => setDisplayName(e.target.value)} required className={inputCls} placeholder={displayChoice === "callsign" ? "e.g., Reaper" : "As it should appear on your story"} />
         </div>
       ) : (
         <p className="text-sm text-[var(--dim)]">Anonymous: no name is attached to your story, and review never overrides that choice.</p>
       )}
       <div>
         <label htmlFor="ws-body" className={labelCls}>Your story</label>
-        <textarea id="ws-body" aria-label="Your story text" value={body} onChange={(e) => setBody(e.target.value)} required minLength={20} maxLength={12000} rows={8} className={inputCls} placeholder="Plain text, in your own words. No external links." />
+        <textarea id="ws-body" aria-label="Your story text" {...FIELDS.submitWarStory.body} value={body} onChange={(e) => setBody(e.target.value)} rows={8} className={inputCls} placeholder="Plain text, in your own words. No external links." />
       </div>
       <p className="text-sm text-[var(--dim)]">
         Photos are a later phase — photo upload is not part of this version. When photos ship they will go through the
@@ -15915,14 +16736,18 @@ function TraditionCard({ entry }: { entry: TraditionItem }) {
         <figure className="mt-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface2)] px-4 py-5 sm:px-8">
           <div className="flex items-center justify-center gap-4">
             {(() => {
-              const chev = insigniaFor("Marine Corps", "enlisted", "E-4", "Cpl");
+              const blockTitle = entry.parasTitle ?? "NCO CREED";
+              const chev =
+                blockTitle === "NCO CREED"
+                  ? insigniaFor("Marine Corps", "enlisted", "E-4", "Cpl")
+                  : null;
               return chev ? (
                 <>
                   <span className="w-14 shrink-0 sm:w-16" aria-hidden="true">
                     <InsigniaArt art={chev.art} />
                   </span>
                   <figcaption className="font-display text-center text-2xl font-bold tracking-widest text-[var(--text)]">
-                    NCO CREED
+                    {blockTitle}
                   </figcaption>
                   <span className="w-14 shrink-0 sm:w-16" aria-hidden="true">
                     <InsigniaArt art={chev.art} />
@@ -15930,7 +16755,7 @@ function TraditionCard({ entry }: { entry: TraditionItem }) {
                 </>
               ) : (
                 <figcaption className="font-display text-center text-2xl font-bold tracking-widest text-[var(--text)]">
-                  NCO CREED
+                  {blockTitle}
                 </figcaption>
               );
             })()}
@@ -16330,9 +17155,9 @@ function TimelineEntryForm({
         <input
           id="tl-title"
           aria-label="Entry title"
+          {...FIELDS.addTimelineEntry.title}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          maxLength={140}
           placeholder="e.g., Shipped to Parris Island"
           className={inputCls}
         />
@@ -16343,9 +17168,9 @@ function TimelineEntryForm({
           <input
             id="tl-unit"
             aria-label="Unit"
+            {...FIELDS.addTimelineEntry.unit}
             value={unit}
             onChange={(e) => setUnit(e.target.value)}
-            maxLength={120}
             placeholder="e.g., 2/8 Marines"
             className={inputCls}
           />
@@ -16355,9 +17180,9 @@ function TimelineEntryForm({
           <input
             id="tl-place"
             aria-label="Place"
+            {...FIELDS.addTimelineEntry.place}
             value={place}
             onChange={(e) => setPlace(e.target.value)}
-            maxLength={120}
             placeholder="e.g., Camp Lejeune, NC"
             className={inputCls}
           />
@@ -16368,9 +17193,9 @@ function TimelineEntryForm({
         <textarea
           id="tl-note"
           aria-label="Entry note"
+          {...FIELDS.addTimelineEntry.note}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          maxLength={600}
           rows={3}
           placeholder="A line or two you'll want to remember."
           className={inputCls}
@@ -17134,12 +17959,12 @@ function AddTributeForm({ profile }: { profile: Profile }) {
       </div>
       <div>
         <label htmlFor="honor-name" className={labelCls}>Their name</label>
-        <input id="honor-name" aria-label="Name of the fallen service member" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} className={inputCls} placeholder="Full name, as it should appear on the wall" />
+        <input id="honor-name" aria-label="Name of the fallen service member" {...FIELDS.submitTribute.name} value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Full name, as it should appear on the wall" />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="honor-rank" className={labelCls}>Rank</label>
-          <input id="honor-rank" aria-label="Rank of the fallen service member" value={rank} onChange={(e) => setRank(e.target.value)} maxLength={60} className={inputCls} placeholder="e.g., Sergeant, HM2, Capt" />
+          <input id="honor-rank" aria-label="Rank of the fallen service member" {...FIELDS.submitTribute.rank} value={rank} onChange={(e) => setRank(e.target.value)} className={inputCls} placeholder="e.g., Sergeant, HM2, Capt" />
         </div>
         <div>
           <label htmlFor="honor-branch" className={labelCls}>Branch</label>
@@ -17153,7 +17978,7 @@ function AddTributeForm({ profile }: { profile: Profile }) {
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="honor-unit" className={labelCls}>Unit (optional)</label>
-          <input id="honor-unit" aria-label="Unit of the fallen service member, optional" value={unit} onChange={(e) => setUnit(e.target.value)} maxLength={120} className={inputCls} placeholder="Unit, ship, or squadron" />
+          <input id="honor-unit" aria-label="Unit of the fallen service member, optional" {...FIELDS.submitTribute.unit} value={unit} onChange={(e) => setUnit(e.target.value)} className={inputCls} placeholder="Unit, ship, or squadron" />
         </div>
         <div>
           <label htmlFor="honor-era" className={labelCls}>Era / conflict</label>
@@ -17192,16 +18017,16 @@ function AddTributeForm({ profile }: { profile: Profile }) {
       </p>
       <div>
         <label htmlFor="honor-text" className={labelCls}>Who they were</label>
-        <textarea id="honor-text" aria-label="Tribute text: who they were" value={tributeText} onChange={(e) => setTributeText(e.target.value)} required minLength={20} maxLength={4000} rows={6} className={inputCls} placeholder="A few sentences about who they were — the person, not just the service record." />
+        <textarea id="honor-text" aria-label="Tribute text: who they were" {...FIELDS.submitTribute.tributeText} value={tributeText} onChange={(e) => setTributeText(e.target.value)} rows={6} className={inputCls} placeholder="A few sentences about who they were — the person, not just the service record." />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="honor-added-by" className={labelCls}>Your name</label>
-          <input id="honor-added-by" aria-label="Your name as the member adding this tribute" value={addedBy} onChange={(e) => setAddedBy(e.target.value)} maxLength={80} className={inputCls} placeholder="As it should appear, if shown" />
+          <input id="honor-added-by" aria-label="Your name as the member adding this tribute" {...FIELDS.submitTribute.addedBy} value={addedBy} onChange={(e) => setAddedBy(e.target.value)} className={inputCls} placeholder="As it should appear, if shown" />
         </div>
         <div>
           <label htmlFor="honor-relationship" className={labelCls}>Your relationship to them</label>
-          <input id="honor-relationship" aria-label="Your relationship to the fallen service member" value={relationship} onChange={(e) => setRelationship(e.target.value)} maxLength={120} className={inputCls} placeholder="e.g., Served with him · His sister · Their squad leader" />
+          <input id="honor-relationship" aria-label="Your relationship to the fallen service member" {...FIELDS.submitTribute.relationship} value={relationship} onChange={(e) => setRelationship(e.target.value)} className={inputCls} placeholder="e.g., Served with him · His sister · Their squad leader" />
         </div>
       </div>
       <label className="flex items-start gap-2 text-sm text-[var(--text)]">
@@ -17589,7 +18414,7 @@ function BecomeMentorForm({ profile }: { profile: Profile }) {
         </div>
         <div>
           <label htmlFor="mentor-years" className={labelCls}>Years of service (optional)</label>
-          <input id="mentor-years" aria-label="Years of service, optional" value={years} onChange={(e) => setYears(e.target.value)} inputMode="numeric" pattern="\d{0,2}" maxLength={2} className={inputCls} placeholder="e.g., 9" />
+          <input id="mentor-years" aria-label="Years of service, optional" {...FIELDS.submitMentor.yearsService} value={years} onChange={(e) => setYears(e.target.value)} inputMode="numeric" className={inputCls} placeholder="e.g., 9" />
         </div>
       </div>
       <div>
@@ -17622,7 +18447,7 @@ function BecomeMentorForm({ profile }: { profile: Profile }) {
       </fieldset>
       <div>
         <label htmlFor="mentor-bio" className={labelCls}>What I can help with</label>
-        <textarea id="mentor-bio" aria-label="What I can help with — your mentor bio" value={bio} onChange={(e) => setBio(e.target.value)} required minLength={20} maxLength={1200} rows={4} className={inputCls} placeholder="Where you've served, what you've done, and the questions you're glad to answer. No phone, email, or social handles — contact stays inside the app." />
+        <textarea id="mentor-bio" aria-label="What I can help with — your mentor bio" {...FIELDS.submitMentor.bio} value={bio} onChange={(e) => setBio(e.target.value)} rows={4} className={inputCls} placeholder="Where you've served, what you've done, and the questions you're glad to answer. No phone, email, or social handles — contact stays inside the app." />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -17638,7 +18463,7 @@ function BecomeMentorForm({ profile }: { profile: Profile }) {
         </div>
         <div>
           <label htmlFor="mentor-display-name" className={labelCls}>Name on the listing</label>
-          <input id="mentor-display-name" aria-label="Name shown on your mentor listing" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={80} className={inputCls} placeholder="As it should appear" />
+          <input id="mentor-display-name" aria-label="Name shown on your mentor listing" {...FIELDS.submitMentor.displayName} value={displayName} onChange={(e) => setDisplayName(e.target.value)} className={inputCls} placeholder="As it should appear" />
         </div>
       </div>
       <div>
@@ -17826,9 +18651,12 @@ function MentorBrowseCard({ mentor, isOwn }: { mentor: MemberMentor; isOwn: bool
   const [message, setMessage] = useState("");
   const paused = mentor.availability !== "open";
   const jobLabel = [mentor.jobCode, mentor.jobTitle].filter(Boolean).join(" — ");
+  const [requestError, setRequestError] = useState("");
   const request = useMutation({
     mutationFn: () => api.requestMentor({ mentorId: mentor.id, topic, message }),
+    onError: (e) => setRequestError(e instanceof Error ? e.message : "Could not send that request. Try again."),
     onSuccess: () => {
+      setRequestError("");
       setSent(true);
       setRequestOpen(false);
       setMessage("");
@@ -17888,11 +18716,11 @@ function MentorBrowseCard({ mentor, isOwn }: { mentor: MemberMentor; isOwn: bool
           </div>
           <div>
             <label htmlFor={`mentor-req-msg-${mentor.id}`} className={labelCls}>A short intro</label>
-            <textarea id={`mentor-req-msg-${mentor.id}`} aria-label={`Intro message to ${mentor.displayName}`} value={message} onChange={(e) => setMessage(e.target.value)} required minLength={10} maxLength={800} rows={3} className={inputCls} placeholder="Where you are, what you're facing, what you're hoping to learn. No phone, email, or social handles — contact stays inside the app." />
+            <textarea id={`mentor-req-msg-${mentor.id}`} aria-label={`Intro message to ${mentor.displayName}`} {...FIELDS.requestMentor.message} value={message} onChange={(e) => setMessage(e.target.value)} rows={3} className={inputCls} placeholder="Where you are, what you're facing, what you're hoping to learn. No phone, email, or social handles — contact stays inside the app." />
           </div>
-          {request.isError ? (
+          {requestError ? (
             <p className="text-sm text-[var(--red)]">
-              {request.error instanceof Error ? request.error.message : "Could not send that request. Try again."}
+              {requestError}
             </p>
           ) : null}
           <div className="flex gap-2">
@@ -18296,7 +19124,9 @@ function PeopleListingForm({
         about: about.trim(),
         availability: availabilityChoice,
       }),
+    onError: (e) => setFailMsg(e instanceof Error ? e.message : "Could not save your listing. Check the fields, then try again."),
     onSuccess: () => {
+      setFailMsg(null);
       setOpen(false);
       invalidate();
       onDone?.();
@@ -18314,14 +19144,16 @@ function PeopleListingForm({
         upFor,
         about: about.trim(),
       }),
+    onError: (e) => setFailMsg(e instanceof Error ? e.message : "Could not save your listing. Check the fields, then try again."),
     onSuccess: () => {
+      setFailMsg(null);
       invalidate();
       onDone?.();
     },
   });
   const busy = create.isPending || update.isPending;
-  const failed = create.isError || update.isError;
-  const failMsg = (create.error ?? update.error) instanceof Error ? ((create.error ?? update.error) as Error).message : null;
+  const [failMsg, setFailMsg] = useState<string | null>(null);
+  const failed = failMsg !== null;
 
   if (!open && !existing) {
     return (
@@ -18420,7 +19252,7 @@ function PeopleListingForm({
       </div>
       <div>
         <label htmlFor="people-city" className={labelCls}>City (optional)</label>
-        <input id="people-city" aria-label="Your city, optional" value={city} onChange={(e) => setCity(e.target.value)} maxLength={60} className={inputCls} placeholder="e.g., Columbus" />
+        <input id="people-city" aria-label="Your city, optional" {...FIELDS.createPeopleListing.city} value={city} onChange={(e) => setCity(e.target.value)} className={inputCls} placeholder="e.g., Columbus" />
       </div>
       <p className="text-xs text-[var(--dim)]">
         Your city is optional, public to members on your listing only, and yours to change or clear at any time.
@@ -18448,7 +19280,7 @@ function PeopleListingForm({
       </fieldset>
       <div>
         <label htmlFor="people-about" className={labelCls}>About line</label>
-        <textarea id="people-about" aria-label="Your about line" value={about} onChange={(e) => setAbout(e.target.value)} required minLength={10} maxLength={600} rows={3} className={inputCls} placeholder="A sentence or two: where you served, what you're into, what a good hang looks like. No phone, email, or social handles — contact stays inside the app." />
+        <textarea id="people-about" aria-label="Your about line" {...FIELDS.createPeopleListing.about} value={about} onChange={(e) => setAbout(e.target.value)} rows={3} className={inputCls} placeholder="A sentence or two: where you served, what you're into, what a good hang looks like. No phone, email, or social handles — contact stays inside the app." />
       </div>
       {!existing ? (
         <div>
@@ -18596,9 +19428,12 @@ function PersonBrowseCard({ listing, hasOwnListing }: { listing: MemberPerson; h
   const paused = listing.availability !== "open";
   const jobLabel = [listing.jobCode, listing.jobTitle].filter(Boolean).join(" — ");
   const place = [listing.city, listing.state].filter(Boolean).join(", ");
+  const [requestError, setRequestError] = useState("");
   const request = useMutation({
     mutationFn: () => api.sendPeopleRequest({ listingId: listing.id, note: note.trim() }),
+    onError: (e) => setRequestError(e instanceof Error ? e.message : "Could not send that request. Try again."),
     onSuccess: () => {
+      setRequestError("");
       setSent(true);
       setRequestOpen(false);
       setNote("");
@@ -18652,11 +19487,11 @@ function PersonBrowseCard({ listing, hasOwnListing }: { listing: MemberPerson; h
         >
           <div>
             <label htmlFor={`people-req-note-${listing.id}`} className={labelCls}>A short note</label>
-            <textarea id={`people-req-note-${listing.id}`} aria-label={`Note to ${listing.displayName}`} value={note} onChange={(e) => setNote(e.target.value)} required minLength={1} maxLength={500} rows={3} className={inputCls} placeholder="Say hello: your branch, what you're up for, why you'd get along. No phone, email, or social handles — contact stays inside the app." />
+            <textarea id={`people-req-note-${listing.id}`} aria-label={`Note to ${listing.displayName}`} {...FIELDS.sendPeopleRequest.note} value={note} onChange={(e) => setNote(e.target.value)} rows={3} className={inputCls} placeholder="Say hello: your branch, what you're up for, why you'd get along. No phone, email, or social handles — contact stays inside the app." />
           </div>
-          {request.isError ? (
+          {requestError ? (
             <p className="text-sm text-[var(--red)]" role="alert">
-              {request.error instanceof Error ? request.error.message : "Could not send that request. Try again."}
+              {requestError}
             </p>
           ) : null}
           {!hasOwnListing ? (
@@ -18699,9 +19534,12 @@ function PersonBrowseCard({ listing, hasOwnListing }: { listing: MemberPerson; h
 function PeopleIncomingCard({ request }: { request: MemberPeopleRequest }) {
   const queryClient = useQueryClient();
   const [reported, setReported] = useState(false);
+  const [respondError, setRespondError] = useState("");
   const respond = useMutation({
     mutationFn: (decision: "accepted" | "declined") => api.respondPeopleRequest({ id: request.id, decision }),
+    onError: (e) => setRespondError(e instanceof Error ? e.message : "Could not answer that request. Try again."),
     onSuccess: () => {
+      setRespondError("");
       void queryClient.invalidateQueries({ queryKey: ["peopleRequests"] });
       void queryClient.invalidateQueries({ queryKey: ["squads"] });
     },
@@ -18733,9 +19571,9 @@ function PeopleIncomingCard({ request }: { request: MemberPeopleRequest }) {
         )}
         <BlockPersonButton profileId={request.requesterProfileId} name={request.requesterName} />
       </div>
-      {respond.isError ? (
+      {respondError ? (
         <p className="mt-2 text-sm text-[var(--red)]" role="alert">
-          {respond.error instanceof Error ? respond.error.message : "Could not answer that request. Try again."}
+          {respondError}
         </p>
       ) : null}
       {report.isError ? <p className="mt-2 text-sm text-[var(--red)]">Could not send that report. Try again.</p> : null}
@@ -19289,8 +20127,24 @@ function SpouseHomeView({
   );
 }
 
+/** The spouse More hub's groups (light reorganization, Dec 5, 2026):
+ * the same five labels as the member More, over the cards a spouse
+ * profile can open — a shared destination sits under the same group
+ * in both shells. Any open card a future wave adds without updating
+ * this map still renders in MoreView's "Everything else" fallback
+ * pattern below, so nothing can silently vanish. */
+const SPOUSE_MORE_GROUPS: { title: string; keys: View[] }[] = [
+  { title: "Career & PME", keys: ["pme", "commissioning", "cool", "assignments", "components", "reenlist", "volunteer", "fedjobs", "clepjst", "first30", "firstyear"] },
+  { title: "My Account", keys: ["binder", "whatchanged", "deals", "care", "states", "emergency", "emergencydeck", "rights", "homeloan", "taxes", "voting", "healthhq", "tsp", "nutrition", "ides", "carbuying", "credit"] },
+  { title: "Field Tools", keys: ["partners", "trails", "calculators", "opsec", "installation"] },
+  { title: "Family", keys: ["family", "pcs", "spousework", "kids", "deployment", "housing", "germany", "travelhq", "caregiver"] },
+  { title: "Traditions", keys: ["songs", "generalorders", "retireewear", "giveback", "lingo"] },
+];
+const SPOUSE_MORE_GROUP_KEYS = new Set<View>(SPOUSE_MORE_GROUPS.flatMap((g) => g.keys));
+
 function SpouseMoreView({ profile, go }: { profile: Profile; go: (v: View) => void }) {
   const binder = useBinder();
+  const pins = usePins();
   const openCards: { view: View; title: string; blurb: string }[] = [
     { view: "whatchanged", title: "What Changed", blurb: "What's new in the book — and what got corrected — since your last visit. Corrections are listed in the open, marked CORRECTED." },
     { view: "buddy", title: "Battle Buddy", blurb: "Ask the AI helper — it answers from the Spouse Hub, Benefits, Mail Call, Deals, and Family sections, with the section named and linked." },
@@ -19341,26 +20195,68 @@ function SpouseMoreView({ profile, go }: { profile: Profile; go: (v: View) => vo
     { view: "generalorders", title: "General Orders", blurb: "Army 3 · Marine Corps 11 · Navy 11, verbatim as published, differences never harmonized." },
     { view: "retireewear", title: "Retiree Uniform & Ceremony", blurb: "§ 772 as published, per-service occasion lists (USMC list flagged, not shipped), CFR Part 53 limits, the retirement flag and certificates, shadow box pointers only." },
   ];
+  const buddyCard = openCards.find((c) => c.view === "buddy");
+  const restCards = openCards.filter((c) => c.view !== "buddy" && !SPOUSE_MORE_GROUP_KEYS.has(c.view));
+  const renderCard = (c: (typeof openCards)[number]) => (
+    <div key={c.view} className="relative">
+      <button
+        type="button"
+        aria-label={`Open ${c.title}`}
+        onClick={() => go(c.view)}
+        className="flex min-h-32 w-full flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
+      >
+        <span className="font-display pr-9 text-base font-bold leading-tight text-[var(--text)]">{c.title}</span>
+        <span className="text-sm leading-snug text-[var(--dim)]">{c.blurb}</span>
+      </button>
+      <DestinationPinButton view={c.view} title={c.title} />
+    </div>
+  );
   return (
     <div>
       <SectionHead
         title="More"
-        sub={`${profile.displayName || "Military spouse"} — military spouse, self-reported. Everything open to you lives on Home, the bottom bar, and here.`}
+        sub={`${profile.displayName || "Military spouse"} — military spouse, self-reported. Everything open to you lives on Home, the bottom bar, and here, grouped — tap one to open it, or pin it (📌) to keep it at the top of Home.`}
       />
-      <div className="grid grid-cols-2 gap-3">
-        {openCards.map((c) => (
-          <button
-            key={c.view}
-            type="button"
-            aria-label={`Open ${c.title}`}
-            onClick={() => go(c.view)}
-            className="flex min-h-32 flex-col items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left"
-          >
-            <span className="font-display text-base font-bold leading-tight text-[var(--text)]">{c.title}</span>
-            <span className="text-sm leading-snug text-[var(--dim)]">{c.blurb}</span>
-          </button>
-        ))}
-      </div>
+      {pins.atLimit ? (
+        <p className="mb-4 text-sm text-[var(--dim)]" role="status">
+          📌 You&apos;ve pinned {PIN_LIMIT} — that&apos;s the limit. Unpin one (here, or from the Pinned row on
+          Home) to pin another.
+        </p>
+      ) : null}
+      {buddyCard ? (
+        <button
+          type="button"
+          aria-label="Chat with Battle Buddy"
+          onClick={() => go("buddy")}
+          className="mb-4 flex w-full items-center gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4 text-left"
+        >
+          <span className="shrink-0 text-[var(--accent-word)]">
+            <NavIcon name="chat" size={30} />
+          </span>
+          <span>
+            <span className="font-display block text-lg font-bold leading-tight text-[var(--text)]">{buddyCard.title}</span>
+            <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">{buddyCard.blurb}</span>
+          </span>
+        </button>
+      ) : null}
+      {SPOUSE_MORE_GROUPS.map((group) => {
+        const items = group.keys
+          .map((k) => openCards.find((c) => c.view === k))
+          .filter((x): x is (typeof openCards)[number] => Boolean(x));
+        if (items.length === 0) return null;
+        return (
+          <section key={group.title} aria-label={group.title} className="mb-6">
+            <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">{group.title}</h3>
+            <div className="grid grid-cols-2 gap-3">{items.map(renderCard)}</div>
+          </section>
+        );
+      })}
+      {restCards.length > 0 ? (
+        <section aria-label="Everything else" className="mb-6">
+          <h3 className="font-display mb-3 text-xl font-bold text-[var(--text)]">Everything else</h3>
+          <div className="grid grid-cols-2 gap-3">{restCards.map(renderCard)}</div>
+        </section>
+      ) : null}
       <SpouseLockedGrid />
     </div>
   );
@@ -19737,7 +20633,9 @@ function SpouseListingForm({
         about: about.trim(),
         availability: availabilityChoice,
       }),
+    onError: (e) => setFailMsg(e instanceof Error ? e.message : "Could not save your listing. Check the fields, then try again."),
     onSuccess: () => {
+      setFailMsg(null);
       setOpen(false);
       invalidate();
       onDone?.();
@@ -19755,14 +20653,16 @@ function SpouseListingForm({
         upFor,
         about: about.trim(),
       }),
+    onError: (e) => setFailMsg(e instanceof Error ? e.message : "Could not save your listing. Check the fields, then try again."),
     onSuccess: () => {
+      setFailMsg(null);
       invalidate();
       onDone?.();
     },
   });
   const busy = create.isPending || update.isPending;
-  const failed = create.isError || update.isError;
-  const failMsg = (create.error ?? update.error) instanceof Error ? ((create.error ?? update.error) as Error).message : null;
+  const [failMsg, setFailMsg] = useState<string | null>(null);
+  const failed = failMsg !== null;
 
   if (!open && !existing) {
     return (
@@ -19843,7 +20743,7 @@ function SpouseListingForm({
         </div>
         <div>
           <label htmlFor="spouse-city" className={labelCls}>City (optional)</label>
-          <input id="spouse-city" aria-label="Your city, optional" value={city} onChange={(e) => setCity(e.target.value)} maxLength={60} className={inputCls} placeholder="e.g., Columbus" />
+          <input id="spouse-city" aria-label="Your city, optional" {...FIELDS.createSpouseListing.city} value={city} onChange={(e) => setCity(e.target.value)} className={inputCls} placeholder="e.g., Columbus" />
         </div>
       </div>
       <p className="text-xs text-[var(--dim)]">
@@ -19892,7 +20792,7 @@ function SpouseListingForm({
       </fieldset>
       <div>
         <label htmlFor="spouse-about" className={labelCls}>About line</label>
-        <textarea id="spouse-about" aria-label="Your about line" value={about} onChange={(e) => setAbout(e.target.value)} required minLength={10} maxLength={600} rows={3} className={inputCls} placeholder="A sentence or two: your branch family, where you are in this life, what a good hang looks like. No phone, email, or social handles — contact stays inside the app." />
+        <textarea id="spouse-about" aria-label="Your about line" {...FIELDS.createSpouseListing.about} value={about} onChange={(e) => setAbout(e.target.value)} rows={3} className={inputCls} placeholder="A sentence or two: your branch family, where you are in this life, what a good hang looks like. No phone, email, or social handles — contact stays inside the app." />
       </div>
       {!existing ? (
         <div>
@@ -20045,9 +20945,12 @@ function SpouseBrowseCard({ listing, hasOwnListing }: { listing: MemberSpouse; h
   const [reported, setReported] = useState(false);
   const [note, setNote] = useState("");
   const paused = listing.availability !== "open";
+  const [requestError, setRequestError] = useState("");
   const request = useMutation({
     mutationFn: () => api.sendSpouseRequest({ listingId: listing.id, note: note.trim() }),
+    onError: (e) => setRequestError(e instanceof Error ? e.message : "Could not send that request. Try again."),
     onSuccess: () => {
+      setRequestError("");
       setSent(true);
       setRequestOpen(false);
       setNote("");
@@ -20089,11 +20992,11 @@ function SpouseBrowseCard({ listing, hasOwnListing }: { listing: MemberSpouse; h
         >
           <div>
             <label htmlFor={`spouse-req-note-${listing.id}`} className={labelCls}>A short note</label>
-            <textarea id={`spouse-req-note-${listing.id}`} aria-label={`Note to ${listing.displayName}`} value={note} onChange={(e) => setNote(e.target.value)} required minLength={1} maxLength={500} rows={3} className={inputCls} placeholder="Say hello: your branch family, where you are in this life, why you'd get along. No phone, email, or social handles — contact stays inside the app." />
+            <textarea id={`spouse-req-note-${listing.id}`} aria-label={`Note to ${listing.displayName}`} {...FIELDS.sendSpouseRequest.note} value={note} onChange={(e) => setNote(e.target.value)} rows={3} className={inputCls} placeholder="Say hello: your branch family, where you are in this life, why you'd get along. No phone, email, or social handles — contact stays inside the app." />
           </div>
-          {request.isError ? (
+          {requestError ? (
             <p className="text-sm text-[var(--red)]" role="alert">
-              {request.error instanceof Error ? request.error.message : "Could not send that request. Try again."}
+              {requestError}
             </p>
           ) : null}
           {!hasOwnListing ? (
@@ -20136,9 +21039,12 @@ function SpouseBrowseCard({ listing, hasOwnListing }: { listing: MemberSpouse; h
 function SpouseIncomingCard({ request }: { request: MemberSpouseRequest }) {
   const queryClient = useQueryClient();
   const [reported, setReported] = useState(false);
+  const [respondError, setRespondError] = useState("");
   const respond = useMutation({
     mutationFn: (decision: "accepted" | "declined") => api.respondSpouseRequest({ id: request.id, decision }),
+    onError: (e) => setRespondError(e instanceof Error ? e.message : "Could not answer that request. Try again."),
     onSuccess: () => {
+      setRespondError("");
       void queryClient.invalidateQueries({ queryKey: ["spouseRequests"] });
       void queryClient.invalidateQueries({ queryKey: ["squads"] });
     },
@@ -20170,9 +21076,9 @@ function SpouseIncomingCard({ request }: { request: MemberSpouseRequest }) {
         )}
         <BlockSpouseButton profileId={request.requesterProfileId} name={request.requesterName} />
       </div>
-      {respond.isError ? (
+      {respondError ? (
         <p className="mt-2 text-sm text-[var(--red)]" role="alert">
-          {respond.error instanceof Error ? respond.error.message : "Could not answer that request. Try again."}
+          {respondError}
         </p>
       ) : null}
       {report.isError ? <p className="mt-2 text-sm text-[var(--red)]">Could not send that report. Try again.</p> : null}
@@ -20357,7 +21263,7 @@ function PeopleReviewCard({ listing }: { listing: MemberPerson }) {
       <p className="mt-2 whitespace-pre-wrap text-base text-[var(--text)]">{listing.about}</p>
       <div className="mt-3">
         <label htmlFor={`people-note-${listing.id}`} className={labelCls}>Return reason (used when returning to the member)</label>
-        <input id={`people-note-${listing.id}`} aria-label={`Return reason for listing by ${listing.displayName}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={inputCls} placeholder="e.g., Listing includes a phone number — contact stays inside the app" />
+        <input id={`people-note-${listing.id}`} aria-label={`Return reason for listing by ${listing.displayName}`} {...FIELDS.reviewPeopleListing.note} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="e.g., Listing includes a phone number — contact stays inside the app" />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" aria-label={`Approve and publish listing by ${listing.displayName}`} disabled={review.isPending} onClick={() => review.mutate("approved")} className={btnPrimary}>
@@ -20489,7 +21395,7 @@ function SpouseReviewCard({ listing }: { listing: MemberSpouse }) {
       <p className="mt-2 whitespace-pre-wrap text-base text-[var(--text)]">{listing.about}</p>
       <div className="mt-3">
         <label htmlFor={`spouse-note-${listing.id}`} className={labelCls}>Return reason (used when returning to the spouse)</label>
-        <input id={`spouse-note-${listing.id}`} aria-label={`Return reason for spouse listing by ${listing.displayName}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={inputCls} placeholder="e.g., Listing includes a phone number — contact stays inside the app" />
+        <input id={`spouse-note-${listing.id}`} aria-label={`Return reason for spouse listing by ${listing.displayName}`} {...FIELDS.reviewSpouseListing.note} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="e.g., Listing includes a phone number — contact stays inside the app" />
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" aria-label={`Approve and publish spouse listing by ${listing.displayName}`} disabled={review.isPending} onClick={() => review.mutate("approved")} className={btnPrimary}>
@@ -20542,7 +21448,7 @@ function ReportedSpouseRequestCard({ request }: { request: MemberSpouseRequest }
 
 type FitnessTile = "calc" | "library" | "warmup" | "stretching" | "plans" | "nutrition" | "runs";
 
-function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onFitFocusHandled, nutFocus, onNutFocusHandled }: { profile: Profile; focusAnchor?: string | null; focusCard?: string | null; goSpecOps?: () => void; fitFocus?: { kind: FitKind; id: string; n: number } | null; onFitFocusHandled?: () => void; nutFocus?: NutFocus; onNutFocusHandled?: () => void }) {
+function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onFitFocusHandled, fitTileFocus, onFitTileFocusHandled, nutFocus, onNutFocusHandled }: { profile: Profile; focusAnchor?: string | null; focusCard?: string | null; goSpecOps?: () => void; fitFocus?: { kind: FitKind; id: string; n: number } | null; onFitFocusHandled?: () => void; fitTileFocus?: { tile: "runs"; n: number } | null; onFitTileFocusHandled?: () => void; nutFocus?: NutFocus; onNutFocusHandled?: () => void }) {
   const queryClient = useQueryClient();
   const [tile, setTile] = useState<FitnessTile | null>(null);
   // Deep links: a calculator search/binder hit opens the Calculators
@@ -20553,12 +21459,16 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
       setTile("nutrition");
       return;
     }
+    if (fitTileFocus) {
+      setTile(fitTileFocus.tile);
+      return;
+    }
     if (fitFocus) {
       setTile(fitFocus.kind === "exercise" ? "library" : fitFocus.kind === "warmup" ? "warmup" : "stretching");
       return;
     }
     if (focusAnchor || focusCard) setTile("calc");
-  }, [nutFocus, fitFocus, focusAnchor, focusCard]);
+  }, [nutFocus, fitTileFocus, fitFocus, focusAnchor, focusCard]);
   // Plan deep link: tapping an exercise name inside a generated plan
   // opens that exercise's Library card (the pack's Coverage Summary
   // mapping, PLAN_LINKS in exercises.ts).
@@ -20575,6 +21485,11 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
     const t = window.setTimeout(() => onFitFocusHandled?.(), 600);
     return () => window.clearTimeout(t);
   }, [fitFocus, onFitFocusHandled]);
+  useEffect(() => {
+    if (!fitTileFocus) return;
+    const t = window.setTimeout(() => onFitTileFocusHandled?.(), 600);
+    return () => window.clearTimeout(t);
+  }, [fitTileFocus, onFitTileFocusHandled]);
   // Opening the Run Tracker tile always starts at the top: the shell
   // keeps the window scroll position across view and tile changes, so
   // a member who had scrolled the Fitness hub landed with the "Run
@@ -20606,6 +21521,7 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
   const [desiredBody, setDesiredBody] = useState("athletic");
   const [activity, setActivity] = useState("moderate");
   const [weightInput, setWeightInput] = useState("");
+  const [weightError, setWeightError] = useState("");
 
   const latestQ = useQuery({ queryKey: ["latestPlan"], queryFn: () => api.getLatestPlan({}) });
   const logsQ = useQuery({ queryKey: ["workoutLogs"], queryFn: () => api.listWorkoutLogs({ limit: 50 }) });
@@ -20770,11 +21686,11 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="fit-baseline" className={labelCls}>Current baseline</label>
-              <input id="fit-baseline" aria-label="Current baseline scores" value={baseline} onChange={(e) => setBaseline(e.target.value)} className={inputCls} placeholder="e.g., 12 pull-ups, plank 2:30, run 22:10" />
+              <input id="fit-baseline" aria-label="Current baseline scores" {...FIELDS.generatePlan.baseline} value={baseline} onChange={(e) => setBaseline(e.target.value)} className={inputCls} placeholder="e.g., 12 pull-ups, plank 2:30, run 22:10" />
             </div>
             <div>
               <label htmlFor="fit-target" className={labelCls}>Target</label>
-              <input id="fit-target" aria-label="Target score" value={target} onChange={(e) => setTarget(e.target.value)} className={inputCls} placeholder="e.g., 1st class, 270+" />
+              <input id="fit-target" aria-label="Target score" {...FIELDS.generatePlan.target} value={target} onChange={(e) => setTarget(e.target.value)} className={inputCls} placeholder="e.g., 1st class, 270+" />
             </div>
           </div>
           <SharedFitnessFields daysPerWeek={daysPerWeek} setDaysPerWeek={setDaysPerWeek} equipment={equipment} setEquipment={setEquipment} limitations={limitations} setLimitations={setLimitations} />
@@ -20823,19 +21739,19 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="dream-current" className={labelCls}>Current weight (lb)</label>
-              <input id="dream-current" aria-label="Current weight in pounds" type="number" min={60} max={600} value={currentWeight} onChange={(e) => setCurrentWeight(e.target.value)} required className={inputCls} />
+              <input id="dream-current" aria-label="Current weight in pounds" {...FIELDS.generatePlan.currentWeightLb} value={currentWeight} onChange={(e) => setCurrentWeight(e.target.value)} required className={inputCls} />
             </div>
             <div>
               <label htmlFor="dream-goalw" className={labelCls}>Goal weight (lb)</label>
-              <input id="dream-goalw" aria-label="Goal weight in pounds" type="number" min={60} max={600} value={goalWeight} onChange={(e) => setGoalWeight(e.target.value)} required className={inputCls} />
+              <input id="dream-goalw" aria-label="Goal weight in pounds" {...FIELDS.generatePlan.goalWeightLb} value={goalWeight} onChange={(e) => setGoalWeight(e.target.value)} required className={inputCls} />
             </div>
             <div>
               <label htmlFor="dream-height" className={labelCls}>Height (inches)</label>
-              <input id="dream-height" aria-label="Height in inches" type="number" min={48} max={96} value={heightIn} onChange={(e) => setHeightIn(e.target.value)} required className={inputCls} placeholder="e.g., 70 = 5'10&quot;" />
+              <input id="dream-height" aria-label="Height in inches" {...FIELDS.generatePlan.heightIn} value={heightIn} onChange={(e) => setHeightIn(e.target.value)} required className={inputCls} placeholder="e.g., 70 = 5'10&quot;" />
             </div>
             <div>
               <label htmlFor="dream-age" className={labelCls}>Age</label>
-              <input id="dream-age" aria-label="Age" type="number" min={16} max={80} value={age} onChange={(e) => setAge(e.target.value)} className={inputCls} />
+              <input id="dream-age" aria-label="Age" {...FIELDS.generatePlan.age} value={age} onChange={(e) => setAge(e.target.value)} className={inputCls} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -20881,12 +21797,22 @@ function FitnessView({ profile, focusAnchor, focusCard, goSpecOps, fitFocus, onF
           className="mt-2 flex gap-2"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            if (Number(weightInput) > 0) addWeight.mutate();
+            if (!(Number(weightInput) > 0)) {
+              setWeightError("Enter today's weight first — in pounds.");
+              return;
+            }
+            setWeightError("");
+            addWeight.mutate();
           }}
         >
           <div className="flex-1">
             <label htmlFor="weight-input" className={labelCls}>Today's weight (lb)</label>
-            <input id="weight-input" aria-label="Weight in pounds" type="number" min={60} max={600} step={0.1} value={weightInput} onChange={(e) => setWeightInput(e.target.value)} className={inputCls} />
+            <input id="weight-input" aria-label="Weight in pounds" {...FIELDS.addWeightLog.weightLb} step={0.1} value={weightInput} onChange={(e) => { setWeightInput(e.target.value); setWeightError(""); }} className={inputCls} />
+            {weightError ? (
+              <p className="mt-1 text-sm font-semibold text-[var(--red)]" role="alert">
+                {weightError}
+              </p>
+            ) : null}
           </div>
           <button type="submit" aria-label="Log weight" disabled={addWeight.isPending || !weightInput} className={`${btnPrimary} self-end`}>
             Log
@@ -20972,7 +21898,7 @@ function SharedFitnessFields({
       </div>
       <div>
         <label htmlFor="fit-limits" className={labelCls}>Injuries / limitations (optional)</label>
-        <input id="fit-limits" aria-label="Injuries or limitations" value={limitations} onChange={(e) => setLimitations(e.target.value)} className={inputCls} placeholder="e.g., bad left knee, no running for 2 weeks" />
+        <input id="fit-limits" aria-label="Injuries or limitations" {...FIELDS.generatePlan.limitations} value={limitations} onChange={(e) => setLimitations(e.target.value)} className={inputCls} placeholder="e.g., bad left knee, no running for 2 weeks" />
       </div>
     </>
   );
@@ -21388,6 +22314,7 @@ function SquadCard({ squad }: { squad: Squad }) {
 function JoinSquadSection({ joinSeed }: { joinSeed: { code: string; n: number } | null }) {
   const queryClient = useQueryClient();
   const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState("");
   const [preview, setPreview] = useState<ApiResponse<typeof api, "previewSquadInvite"> | null>(null);
   const [claimMsg, setClaimMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -21443,7 +22370,12 @@ function JoinSquadSection({ joinSeed }: { joinSeed: { code: string; n: number } 
         className="mt-3 flex flex-wrap gap-2"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          if (code.trim()) previewMut.mutate(code.trim());
+          if (!code.trim()) {
+            setCodeError("Enter the invite code first — it's on the invite you were sent.");
+            return;
+          }
+          setCodeError("");
+          previewMut.mutate(code.trim());
         }}
       >
         <div className="min-w-40 flex-1">
@@ -21451,9 +22383,11 @@ function JoinSquadSection({ joinSeed }: { joinSeed: { code: string; n: number } 
           <input
             id="join-code"
             aria-label="Squad invite code"
+            {...FIELDS.previewSquadInvite.code}
             value={code}
             onChange={(e) => {
               setCode(e.target.value);
+              setCodeError("");
               setPreview(null);
               setClaimMsg(null);
             }}
@@ -21461,6 +22395,11 @@ function JoinSquadSection({ joinSeed }: { joinSeed: { code: string; n: number } 
             placeholder="e.g., K7QX-4MND"
             autoComplete="off"
           />
+          {codeError ? (
+            <p className="mt-1 text-sm font-semibold text-[var(--red)]" role="alert">
+              {codeError}
+            </p>
+          ) : null}
         </div>
         <button type="submit" aria-label="Preview squad for this invite code" disabled={previewMut.isPending || !code.trim()} className={`${btnPrimary} self-end`}>
           {previewMut.isPending ? "Checking…" : "Preview squad"}
@@ -21510,6 +22449,7 @@ function CheckinView({ profile, joinSeed }: { profile: Profile; joinSeed: { code
   const [returnDate, setReturnDate] = useState("");
   const [note, setNote] = useState("");
   const [squadName, setSquadName] = useState("");
+  const [squadNameError, setSquadNameError] = useState("");
   const [createMsg, setCreateMsg] = useState("");
 
   const today = dataQ.data?.checkins.find((c) => c.dayKey === todayKey());
@@ -21580,7 +22520,7 @@ function CheckinView({ profile, joinSeed }: { profile: Profile; joinSeed: { code
         ) : null}
         <div className="mt-3">
           <label htmlFor="ci-note" className={labelCls}>Note for your squad (optional)</label>
-          <input id="ci-note" aria-label="Check-in note" value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="Anything your buddy should know" />
+          <input id="ci-note" aria-label="Check-in note" {...FIELDS.saveCheckin.note} value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="Anything your buddy should know" />
         </div>
         <button type="button" aria-label="Save today's check-in" disabled={save.isPending} onClick={() => save.mutate()} className={`${btnPrimary} mt-3 w-full`}>
           {save.isPending ? "Saving…" : today ? "Update today's check-in" : "Check in"}
@@ -21654,12 +22594,22 @@ function CheckinView({ profile, joinSeed }: { profile: Profile; joinSeed: { code
           className="mt-3 flex flex-wrap gap-2"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            if (squadName.trim()) createSquad.mutate();
+            if (!squadName.trim()) {
+              setSquadNameError("Name your squad first — anything your people will recognize.");
+              return;
+            }
+            setSquadNameError("");
+            createSquad.mutate();
           }}
         >
           <div className="min-w-40 flex-1">
             <label htmlFor="sq-new-name" className={labelCls}>Squad name</label>
-            <input id="sq-new-name" aria-label="New squad name" value={squadName} onChange={(e) => setSquadName(e.target.value)} className={inputCls} placeholder="e.g., Alpha Squad" maxLength={60} />
+            <input id="sq-new-name" aria-label="New squad name" {...FIELDS.createSquad.name} value={squadName} onChange={(e) => { setSquadName(e.target.value); setSquadNameError(""); }} className={inputCls} placeholder="e.g., Alpha Squad" />
+            {squadNameError ? (
+              <p className="mt-1 text-sm font-semibold text-[var(--red)]" role="alert">
+                {squadNameError}
+              </p>
+            ) : null}
           </div>
           <button type="submit" aria-label="Create squad" disabled={createSquad.isPending || !squadName.trim()} className={`${btnPrimary} self-end`}>
             {createSquad.isPending ? "Creating…" : "Create squad"}

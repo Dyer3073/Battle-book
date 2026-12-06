@@ -10,20 +10,20 @@ import { api } from "./api";
 import { BranchEmblem, UssfEmblemDevice } from "./EmblemArt";
 import { JobDeviceGlyph } from "./JobDeviceArt";
 import {
-  CG_MARKS,
-  NAVY_EXCLUDED_MARKS,
-  NAVY_MARKS,
-  SERVICE_THEMES,
-  THEME_ABOUT_INTRO,
-  TRADEMARK_NOTE,
-  USMC_JOB_NOTE,
-  afBadgeFor,
-  armyBranchFor,
-  branchKeyOf,
-  statusBadgeLabel,
-  type ArmyBranchColor,
-  type BranchKey,
-  type JobDevice,
+CG_MARKS,
+NAVY_EXCLUDED_MARKS,
+NAVY_MARKS,
+SERVICE_THEMES,
+THEME_ABOUT_INTRO,
+TRADEMARK_NOTE,
+USMC_JOB_NOTE,
+afBadgeFor,
+armyBranchFor,
+branchKeyOf,
+statusBadgeLabel,
+type ArmyBranchColor,
+type BranchKey,
+type JobDevice,
 } from "./theming";
 
 export type ThemeProfileLike = {

@@ -17,12 +17,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { CardTools } from "./binder";
 import {
-  FIRSTYEAR_B3_FLAG,
-  FIRSTYEAR_CHECKLIST_ID,
-  FIRSTYEAR_PHASES,
-  FIRSTYEAR_SPINE,
-  FIRSTYEAR_TASKS,
-  type FirstYearTask,
+FIRSTYEAR_B3_FLAG,
+FIRSTYEAR_CHECKLIST_ID,
+FIRSTYEAR_PHASES,
+FIRSTYEAR_SPINE,
+FIRSTYEAR_TASKS,
+type FirstYearTask,
 } from "./firstyear";
 
 /** Views the spouse shell actually opens (its spouseViews list). A
