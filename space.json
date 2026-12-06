@@ -10,7 +10,7 @@
     }
   ],
   "name": "Battle Book",
-  "platformVersion": 31,
+  "platformVersion": 28,
   "runtime": "typescript",
   "slug": "military-app"
 }
