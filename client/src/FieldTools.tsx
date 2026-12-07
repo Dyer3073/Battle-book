@@ -98,6 +98,7 @@ export function FieldToolsView({
   knotFocus,
   signalFocus,
   closureFocus,
+  toolFocus,
   onDrillKnots,
   onDrillSignals,
 }: {
@@ -110,6 +111,9 @@ export function FieldToolsView({
   /** Global Search / Binder deep link: open the Closure Sweep field
    * reference (Land Navigation / First Aid / Drill) on this entry id. */
   closureFocus?: { id: string; n: number } | null;
+  /** Global Search deep link: open straight onto this tool
+   * (coverage audit P1, Dec 5, 2026). */
+  toolFocus?: { key: string; n: number } | null;
   /** Practice Trainers entry points from the Knots / Signals tools. */
   onDrillKnots?: () => void;
   onDrillSignals?: () => void;
@@ -127,6 +131,9 @@ export function FieldToolsView({
     else if (closureFocus.id.startsWith("F-")) setTool("firstaid");
     else if (closureFocus.id.startsWith("D-")) setTool("drill");
   }, [closureFocus]);
+  useEffect(() => {
+    if (toolFocus) setTool(toolFocus.key as ToolKey);
+  }, [toolFocus]);
   return (
     <div>
       <div className="mb-3">

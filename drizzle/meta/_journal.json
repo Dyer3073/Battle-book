@@ -225,6 +225,97 @@
       "when": 1794267000000,
       "tag": "0032_binder_items_profile_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1794268000000,
+      "tag": "0033_add_home_pins_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1796399849708,
+      "tag": "0034_add_run_tracker_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1796400002414,
+      "tag": "0035_add_march_id_to_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1796402920389,
+      "tag": "0036_add_planned_route_to_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796486400000,
+      "tag": "0037_add_outpost_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1796493600000,
+      "tag": "0038_add_creator_portal_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1796572967765,
+      "tag": "0039_add_leadership_portal_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1796601600000,
+      "tag": "0040_add_charity_to_shop_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1796688000000,
+      "tag": "0041_add_extras_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1796774400000,
+      "tag": "0042_add_phase2_challenges",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1796615848050,
+      "tag": "0043_add_saved_test_routes",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1796850000000,
+      "tag": "0044_add_trials_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1796936400000,
+      "tag": "0045_add_sealed_packs",
+      "breakpoints": true
     }
   ]
 }

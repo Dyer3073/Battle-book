@@ -24,6 +24,8 @@ import { anchorSlug } from "./paths";
 import type { PackEntry, PackSection, PackTable, PackTile } from "./seven";
 import { HonestyLine, ScopeToggle, ShowEverythingFooter, useSectionScope } from "./scope";
 import { branchNamedIn } from "./branchTag";
+import { GuideEntryActions } from "./GuideReader";
+import { CplStudyPackSection } from "./Flashcards";
 
 /** Pack sections whose tiles are per-service structures (ux-reorg.md
  * §A.3): the Scope Toggle narrows the hub to universal tiles + the
@@ -32,7 +34,7 @@ import { branchNamedIn } from "./branchTag";
  * Assignments / Evals / Relief are Class B (Relief keeps its
  * universal Read This First tile — the Red Cross router lives there —
  * under every scope, per rule 54). */
-const FILTERABLE_PACK_VIEWS = new Set(["cool", "assignments", "evals", "relief"]);
+const FILTERABLE_PACK_VIEWS = new Set(["cool", "assignments", "evals", "relief", "pme"]);
 /** Pack sections that are the same for every branch (Class U): the
  * honesty line renders in the toggle's slot; no fake toggle. */
 const UNIVERSAL_PACK_VIEWS = new Set([
@@ -111,10 +113,15 @@ export function PackEntryCard({
   entry,
   tileLabel,
   sectionKey,
+  onOpenRankSheet,
 }: {
   entry: PackEntry;
   tileLabel: string;
   sectionKey: string;
+  /** PME section: open the rank detail sheet this entry cross-links
+   * (entry.rankSheetKey). Only the member shell passes it — Rank
+   * Charts are a member view. */
+  onOpenRankSheet?: (key: string) => void;
 }) {
   return (
     <article className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -169,6 +176,21 @@ export function PackEntryCard({
           source: entry.source,
         }}
       />
+      {entry.rankSheetKey && onOpenRankSheet ? (
+        <button
+          type="button"
+          onClick={() => onOpenRankSheet(entry.rankSheetKey!)}
+          aria-label={`Open ${entry.rankSheetLabel ?? "the rank sheet"} in Rank Charts`}
+          className="font-display mt-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent-word)]"
+        >
+          {"See the promotion gate on " + (entry.rankSheetLabel ?? "the rank sheet") + " →"}
+        </button>
+      ) : null}
+      {/* Corporals Course Study Library: entries with a book in
+          guideFiles.ts get the digital-study-book actions (reader +
+          original-PDF save) under the card. Every other section's
+          entries have no book and render nothing here. */}
+      <GuideEntryActions entryId={entry.id} entryName={entry.name} />
     </article>
   );
 }
@@ -266,11 +288,15 @@ export function PackSectionView({
   focusAnchor,
   focusCard,
   track,
+  onOpenRankSheet,
 }: {
   section: PackSection;
   focusAnchor?: string | null;
   focusCard?: string | null;
   track?: "member" | "spouse" | "future";
+  /** PME section only: opens the rank detail sheet an entry
+   * cross-links to. Spouse/future shells omit it (no Rank Charts). */
+  onOpenRankSheet?: (key: string) => void;
 }) {
   const tiles: PackTile[] = section.tiles.filter((t) => {
     if (track === "spouse") return !t.memberOnly;
@@ -356,7 +382,7 @@ export function PackSectionView({
           {(section.pinned ?? []).length > 0 ? (
             <div className="mb-4 space-y-3">
               {(section.pinned ?? []).map((e) => (
-                <PackEntryCard key={e.id} entry={e} tileLabel="Pinned first" sectionKey={section.view} />
+                <PackEntryCard key={e.id} entry={e} tileLabel="Pinned first" sectionKey={section.view} onOpenRankSheet={onOpenRankSheet} />
               ))}
             </div>
           ) : null}
@@ -425,6 +451,12 @@ export function PackSectionView({
             <div className="mb-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
               <p className="text-sm text-[var(--text)]">{activeTile.intro}</p>
             </div>
+            {/* Corporals Course Study Library only (tile.studyPack):
+                the EPME4000 flashcards + study questions panel sits
+                at the top of the tile, above the entries; a tile
+                search filters entries, so the panel steps aside
+                while one is running. */}
+            {activeTile.studyPack && q === "" ? <CplStudyPackSection /> : null}
             {visibleEntries.length === 0 ? (
               <p className="text-base text-[var(--dim)]">
                 No entries in {activeTile.label} match “{query}” — clear the search to see all {activeTile.entries.length}.
@@ -432,7 +464,7 @@ export function PackSectionView({
             ) : (
               <div className="space-y-3">
                 {visibleEntries.map((e) => (
-                  <PackEntryCard key={e.id} entry={e} tileLabel={activeTile.label} sectionKey={section.view} />
+                  <PackEntryCard key={e.id} entry={e} tileLabel={activeTile.label} sectionKey={section.view} onOpenRankSheet={onOpenRankSheet} />
                 ))}
               </div>
             )}

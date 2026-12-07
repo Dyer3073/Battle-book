@@ -141,6 +141,8 @@ export const FILTERABLE_VIEWS: Record<string, ScopeValue> = {
   kids: "mine",
   travelhq: "mine",
   spousehub: "mine",
+  volunteer: "mine",
+  pme: "mine",
 };
 
 export type SectionScopeState = {

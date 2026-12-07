@@ -14,7 +14,7 @@
 // asker's track allowlist before grounding, so this filter is the
 // first of two gates, not the only one.
 
-import { SEARCH_INDEX } from "./searchIndex";
+import { getSearchIndex } from "./searchIndex";
 import { SPOUSE_HUB_GROUPS } from "./spousehub";
 import { ALL_MOS_ENTRIES } from "./data";
 
@@ -51,6 +51,14 @@ export const BUDDY_FUTURE_SECTIONS = [
   "Connect with a Recruiter",
   "Commissioning from the Ranks",
   "Nutrition",
+  // Coverage audit S2 (Dec 5, 2026) — reconciled with
+  // FUTURE_SEARCH_SECTIONS in App.tsx, as the comment above
+  // promises: the future Global Search already scopes these four
+  // in; Buddy's future grounding now matches it.
+  "Parents & Loved Ones",
+  "ROTC & Academies",
+  "What Changed",
+  "My Binder",
 ];
 
 /** The spouse track's grounding scope — the spouse-open set. */
@@ -63,6 +71,8 @@ export const BUDDY_SPOUSE_SECTIONS = [
   "Lingo",
   "Know Your Rights",
   "Family Care Plan & Deployment Readiness",
+  "Volunteer for Deployment",
+  "PME & Leadership Schools",
   "VA Home Loan Center",
   "Partner Forces",
   "Songs, Anthem & Pledge + Flags",
@@ -101,6 +111,14 @@ export const BUDDY_SPOUSE_SECTIONS = [
   "Building Credit From Zero",
   "General Orders",
   "Retiree Uniform & Ceremony",
+  // Coverage audit S1 (Dec 5, 2026) — the spouse shell renders
+  // these views in full, but their section names were missing
+  // here, so a spouse searching a First 30 Days task (or the
+  // emergency deck, or an installation card) by name got nothing.
+  "First 30 Days",
+  "First Year Out",
+  "When It Goes Wrong",
+  "My Installation",
 ];
 
 type Doc = BuddyPassage & { code?: string };
@@ -119,7 +137,7 @@ function buildDocs(): Doc[] {
   // Global Search index — every section at entry level. Library hits
   // are rebuilt below from the entries themselves (per-track text), so
   // they are skipped here.
-  for (const hit of SEARCH_INDEX) {
+  for (const hit of getSearchIndex()) {
     if (hit.section === "MOS Library" || hit.section === "Spouse Hub") continue;
     out.push({
       section: hit.section,

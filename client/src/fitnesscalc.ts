@@ -236,6 +236,14 @@ const RUN_3MI: Record<UsmcSex, Record<UsmcAgeGroup, Ladder>> = {
   },
 };
 
+/** The PFT 3-mile run's minimum passing time in seconds (the ladder's
+ * 40-point performance) for a sex × age group, from the same published
+ * tables the PFT calculator scores with. The Run Tracker's "chase the
+ * standard" ghost runs at this pass line. */
+export function usmcRun3MiMinSeconds(sex: UsmcSex, ageGroup: UsmcAgeGroup): number {
+  return minPerfOf(RUN_3MI[sex][ageGroup]);
+}
+
 // 5,000 m row (alternate cardio event). Published ladders cover 17-20
 // through 36-40; the 41+ anchors continue the published +15s (max) /
 // +20s (min) per-group progression — the Battle Buddy build's method.

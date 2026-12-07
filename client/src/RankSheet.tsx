@@ -13,6 +13,7 @@
 import type { ReactNode } from "react";
 import { CardTools } from "./binder";
 import { FlagBox } from "./NewSections";
+import { pmeEntryNameForSheet } from "./pme";
 import { sheetSummary, type RankSheet as RankSheetData } from "./rankdetail";
 
 const KIND_LABELS: Record<RankSheetData["kind"], string> = {
@@ -51,6 +52,7 @@ export function RankSheetPanel({
   title,
   insignia,
   onBack,
+  onOpenPme,
 }: {
   sheet: RankSheetData | null;
   /** The row's display title "{Branch} {grade} — {title}", built by
@@ -59,6 +61,10 @@ export function RankSheetPanel({
   title: string;
   insignia?: ReactNode;
   onBack: () => void;
+  /** Cross-link to the PME & Leadership Schools card that explains
+   * this sheet's course. Shown only when a card claims this sheet
+   * (pmeEntryNameForSheet) and the caller passes the opener. */
+  onOpenPme?: (entryName: string) => void;
 }) {
   return (
     <div>
@@ -121,6 +127,16 @@ export function RankSheetPanel({
               <FlagBox key={f.slice(0, 48)} text={f} />
             ))}
             <p className="mt-3 text-xs text-[var(--dim)]">Sources: {sheet.source}</p>
+            {onOpenPme && pmeEntryNameForSheet(sheet.key) ? (
+              <button
+                type="button"
+                onClick={() => onOpenPme(pmeEntryNameForSheet(sheet.key)!)}
+                aria-label="Open the course card in PME and Leadership Schools"
+                className="font-display mt-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent-word)]"
+              >
+                The courses on this sheet, explained — PME &amp; Leadership Schools →
+              </button>
+            ) : null}
             <CardTools
               cardRef={{
                 section: "ranks",
