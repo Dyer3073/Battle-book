@@ -236,6 +236,47 @@ export const DIGITAL_PRODUCT_IDS: string[] = [
   SUPPORTER_PASS_PRODUCT_ID,
   DIGITAL_PACK_PRODUCT_ID,
   ...COSMETICS.map((c) => c.id),
+  // The tier & branch pack SKUs (Dec 7, 2026) are digital-native
+  // like the digital pack: delivered in-app as sealed packs, with
+  // the dual-format rule printing their twin on request. The list
+  // is spelled out here (this module stays import-free) and mirrors
+  // DIGITAL_NATIVE_PACK_PRODUCT_IDS in outpostLogic.ts minus the
+  // digital pack itself, which is listed above.
+  "legends-pack-common",
+  "legends-pack-common-marines",
+  "legends-pack-common-army",
+  "legends-pack-common-navy",
+  "legends-pack-common-air-force",
+  "legends-pack-common-space-force",
+  "legends-pack-common-coast-guard",
+  "legends-pack-uncommon",
+  "legends-pack-uncommon-marines",
+  "legends-pack-uncommon-army",
+  "legends-pack-uncommon-navy",
+  "legends-pack-uncommon-air-force",
+  "legends-pack-uncommon-space-force",
+  "legends-pack-uncommon-coast-guard",
+  "legends-pack-rare",
+  "legends-pack-rare-marines",
+  "legends-pack-rare-army",
+  "legends-pack-rare-navy",
+  "legends-pack-rare-air-force",
+  "legends-pack-rare-space-force",
+  "legends-pack-rare-coast-guard",
+  "legends-pack-epic",
+  "legends-pack-epic-marines",
+  "legends-pack-epic-army",
+  "legends-pack-epic-navy",
+  "legends-pack-epic-air-force",
+  "legends-pack-epic-space-force",
+  "legends-pack-epic-coast-guard",
+  "legends-pack-legendary",
+  "legends-pack-legendary-marines",
+  "legends-pack-legendary-army",
+  "legends-pack-legendary-navy",
+  "legends-pack-legendary-air-force",
+  "legends-pack-legendary-space-force",
+  "legends-pack-legendary-coast-guard",
 ];
 
 export function isDigitalProductId(productId: string): boolean {

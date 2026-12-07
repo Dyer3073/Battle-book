@@ -698,3 +698,38 @@ export const LEGENDS_SECRET_CARD: LegendsCardRef = LEGENDS_SECRET_CARDS[0] as Le
 export const LEGENDS_CARD_BY_ID = new Map<string, LegendsCardRef>(
   [...LEGENDS_CARDS, ...LEGENDS_SECRET_CARDS].map((c) => [c.id, c]),
 );
+
+/* ------------------------- Branch pools ------------------------- */
+// Display mirror of the server's branch pools (outpostLogic.ts
+// LEGENDS_BRANCHES + each card's branch field). A card's branch is
+// the branch of the banner printed on the card itself; the two
+// "U.S. Armed Forces" cards are Joint — they belong only to the
+// all-branches pool and to no branch filter. Branch packs draw
+// only from their branch's pool (the server enforces it; these
+// helpers drive the collection filters and the pack wrappers).
+
+export const LEGENDS_BRANCHES: string[] = [
+  "Marine Corps",
+  "Army",
+  "Navy",
+  "Air Force",
+  "Space Force",
+  "Coast Guard",
+];
+
+export const LEGENDS_JOINT_BRANCH = "Joint";
+
+const BANNER_BRANCH: Record<string, string> = {
+  "MARINE CORPS LEGENDS": "Marine Corps",
+  "U.S. ARMY LEGENDS": "Army",
+  "U.S. NAVY LEGENDS": "Navy",
+  "U.S. AIR FORCE LEGENDS": "Air Force",
+  "U.S. SPACE FORCE LEGENDS": "Space Force",
+  "U.S. COAST GUARD LEGENDS": "Coast Guard",
+  "U.S. ARMED FORCES LEGENDS": LEGENDS_JOINT_BRANCH,
+};
+
+/** The branch pool a card belongs to, from its printed banner. */
+export function branchOfCard(card: LegendsCardRef): string {
+  return BANNER_BRANCH[card.banner] ?? LEGENDS_JOINT_BRANCH;
+}

@@ -53,7 +53,10 @@ import {
   OUTPOST_PROOF_NOTE,
   OUTPOST_QUALITY_NOTE,
   OUTPOST_SHIPPING_CENTS,
+  PACK_BRANCH_DISPLAY,
   PACK_FORMAT_OPTIONS,
+  PACK_PRODUCT_IDS,
+  PACK_TIER_DISPLAY,
   PATCH_BORDER_COLORS,
   PERSONALIZABLE_PRODUCT_IDS,
   PERSONALIZATION_MAX_CHARS,
@@ -65,6 +68,8 @@ import {
   displayUnitPriceCents,
   donationForTotalCents,
   formatCents,
+  isPackProductIdDisplay,
+  packProductIdDisplay,
   type OutpostProduct,
   type PackFormat,
 } from "./outpost";
@@ -73,10 +78,22 @@ import {
   LEGENDS_CARD_BY_ID,
   LEGENDS_PACK_PRODUCT_ID,
   LEGENDS_PACK_SIZE,
+  LEGENDS_SECRET_CARDS,
   LEGENDS_TIERS,
   LEGENDS_TIER_BY_ID,
   type LegendsCard,
 } from "./legendsCards";
+import { LegendsCollectionGrid, SealedPacks, useExtrasState } from "./ExtrasView";
+import { FoilPack } from "./PackOpening";
+import { packIdentity } from "./packs";
+
+/** The tier & branch pack SKUs: sold from the Digital Packs
+ * counter at the top of the Shop, not the general product grid
+ * (the mystery pack stays in the grid — it's the physical
+ * product; the digital pack sells from the Binder/Extras). */
+const COUNTER_PACK_IDS = PACK_PRODUCT_IDS.filter(
+  (id) => id !== LEGENDS_PACK_PRODUCT_ID && id !== "legends-digital-pack",
+);
 
 type Profile = NonNullable<ApiResponse<typeof api, "getProfile">["profile"]>;
 
@@ -225,6 +242,12 @@ export function OutpostView({
         <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-shop")}>
           Shop
         </button>
+        <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-packs")}>
+          Digital Packs
+        </button>
+        <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-collection")}>
+          My Collection
+        </button>
         <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-gear")}>
           Gear Search
         </button>
@@ -246,10 +269,17 @@ export function OutpostView({
           title="Shop — sold by The Outpost"
           sub="These items are ordered and tracked right here. Prices marked PLACEHOLDER are starting defaults the shop owner can change in the Maker Queue — the price on your order is the price when you placed it."
         />
+        <div id="outpost-packs" aria-label="Legends Digital Packs counter" className="mb-8">
+          <DigitalPacksCounter
+            overridePrice={overridePrice}
+            checkoutEnabled={checkoutEnabled}
+            profile={profile}
+          />
+        </div>
         <ShopArea
-          products={OUTPOST_PRODUCTS.filter(isActive).filter(
-            (p) => !EXTRAS_CATALOG_PRODUCT_IDS.includes(p.id),
-          )}
+          products={OUTPOST_PRODUCTS.filter(isActive)
+            .filter((p) => !EXTRAS_CATALOG_PRODUCT_IDS.includes(p.id))
+            .filter((p) => !COUNTER_PACK_IDS.includes(p.id))}
           overridePrice={overridePrice}
           checkoutEnabled={checkoutEnabled}
           profile={profile}
@@ -266,6 +296,14 @@ export function OutpostView({
             page shows the design and its price, and no coin can be ordered.
           </p>
         </div>
+      </section>
+
+      <section id="outpost-collection" aria-label="My Collection" className="mb-10">
+        <AreaHead
+          title="My Collection"
+          sub="Your Legends cards, right here in the shop — the same search and filters as the Digital Binder. Owned cards stand in full color; the rest of the set waits in grey; secret cards stay hidden until you pull one."
+        />
+        <MyCollectionSection />
       </section>
 
       <section id="outpost-gear" aria-label="Gear Search" className="mb-10">
@@ -523,6 +561,130 @@ function LegendsSetGallery() {
   );
 }
 
+/* --------------------- Digital Packs counter --------------------- */
+// The shop's pack counter (Dec 7, 2026, ported from the preview):
+// "Legends Digital Packs — tear them open here." The member's
+// unopened sealed packs sit at the top with their Open buttons
+// (the full-screen opening experience lives in PackOpening.tsx,
+// shared with the binder); below them, the pack shelf — the five
+// tier packs and every tier as a branch pack, each tile carrying
+// the pack's real foil wrapper, its posted odds, and its floor
+// guarantee. Buying runs through the same ProductDetail order
+// form as every Outpost product (checkout gated; dual-format
+// applies; the draw seals into this counter at order time).
+
+function DigitalPacksCounter({
+  overridePrice,
+  checkoutEnabled,
+  profile,
+}: {
+  overridePrice: (p: OutpostProduct) => number | null;
+  checkoutEnabled: boolean;
+  profile: Profile;
+}) {
+  const extrasQ = useExtrasState();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = selectedId ? (OUTPOST_PRODUCT_BY_ID.get(selectedId) ?? null) : null;
+  const sealed = extrasQ.data?.sealedPacks ?? [];
+  return (
+    <div className="rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+      <h4 className="font-display text-lg font-bold text-[var(--text)]">
+        Legends Digital Packs \u2014 tear them open here
+      </h4>
+      <p className="mt-1 text-sm text-[var(--text)]">
+        Tier packs stack the odds toward their tier; branch packs draw only from that branch&apos;s
+        pool. Every pack&apos;s odds are posted on its tile \u2014 secret cards ride inside the
+        Legendary rate and are never in the posted odds. A pack you buy seals here (and in the
+        Digital Binder) until you tear it open.
+      </p>
+      <div className="mt-4">
+        <SealedPacks packs={sealed} />
+      </div>
+      {PACK_TIER_DISPLAY.map((tier) => (
+        <div key={tier.tier} className="mt-5">
+          <p className="font-display text-base font-bold text-[var(--text)]">
+            {tier.label} packs
+            <span className="ml-2 text-sm font-semibold text-[var(--dim)]">{tier.oddsLine}</span>
+          </p>
+          {tier.guarantee ? (
+            <p className="text-sm font-semibold text-[var(--accent-word)]">{tier.guarantee}</p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap gap-3">
+            {[{ branch: null as string | null, slug: null as string | null, label: "All Branches" },
+              ...PACK_BRANCH_DISPLAY.map((b) => ({ branch: b.branch as string | null, slug: b.slug as string | null, label: b.branch })),
+            ].map((entry) => {
+              const id = packProductIdDisplay(tier.tier, entry.slug);
+              const product = OUTPOST_PRODUCT_BY_ID.get(id);
+              if (!product) return null;
+              const price = overridePrice(product) ?? product.basePriceCents;
+              const identity = packIdentity(id);
+              const active = selectedId === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={`${product.title} \u2014 ${money(price)}`}
+                  aria-pressed={active}
+                  onClick={() => setSelectedId(active ? null : id)}
+                  className={`flex w-28 flex-col items-center rounded-[var(--radius)] border bg-[var(--surface2)] p-2 text-center ${
+                    active ? "border-2 border-[var(--accent)]" : "border-[var(--border)]"
+                  }`}
+                >
+                  <FoilPack identity={identity} width={72} />
+                  <span className="mt-2 text-xs font-bold leading-tight text-[var(--text)]">
+                    {entry.label}
+                  </span>
+                  <span className="text-xs text-[var(--dim)]">{tier.label} pack</span>
+                  <span className="mt-1 text-sm font-bold text-[var(--text)]">{money(price)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {selected ? (
+        <ProductDetail
+          key={selected.id}
+          product={selected}
+          overridePriceCents={overridePrice(selected)}
+          checkoutEnabled={checkoutEnabled}
+          profile={profile}
+        />
+      ) : (
+        <p className="mt-4 text-sm text-[var(--dim)]" role="status">
+          Tap a pack to see its odds and place an order request \u2014 it seals into this counter the
+          moment the order lands.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------- My Collection ------------------------- */
+// The member's Legends collection inside the shop (Dec 7, 2026):
+// the shared collection grid — the same name search and rarity /
+// branch filters as the Digital Binder and My Account. Stamps are
+// a binder surface; the shop grid passes none.
+
+function MyCollectionSection() {
+  const extrasQ = useExtrasState();
+  const counts = new Map<string, number>(
+    (extrasQ.data?.digitalCards ?? []).map((c) => [c.cardId, c.count]),
+  );
+  const collected =
+    LEGENDS_CARDS.filter((c) => (counts.get(c.id) ?? 0) > 0).length +
+    LEGENDS_SECRET_CARDS.filter((c) => (counts.get(c.id) ?? 0) > 0).length;
+  const total = LEGENDS_CARDS.length + LEGENDS_SECRET_CARDS.length;
+  return (
+    <div>
+      <p className="font-display mb-3 text-lg font-bold text-[var(--text)]" role="status">
+        {collected} / {total} collected
+      </p>
+      <LegendsCollectionGrid counts={counts} />
+    </div>
+  );
+}
+
 /* ----------------------------- Product detail ---------------------------- */
 
 function defaultConfiguration(product: OutpostProduct): Record<string, string> {
@@ -590,11 +752,12 @@ function ProductDetail({
   const [giftNote, setGiftNote] = useState("");
   const isPersonalizable = !isCustom && PERSONALIZABLE_PRODUCT_IDS.includes(product.id);
   const isGiftable = !isCustom && GIFTABLE_PRODUCT_IDS.includes(product.id);
-  // Dual-format (the card pack only): both formats by default —
-  // every printed card also lands in the buyer's Digital Binder as
-  // a sealed twin pack. The buyer may opt down to one format; a
-  // digital-only pack ships nothing and needs no address.
-  const isPack = product.id === LEGENDS_PACK_PRODUCT_ID;
+  // Dual-format (every Legends pack product): both formats by
+  // default — every pack's draw also seals into the buyer's
+  // Digital Packs counter as an unopened pack. The buyer may opt
+  // down to one format; a digital-only pack ships nothing and
+  // needs no address.
+  const isPack = isPackProductIdDisplay(product.id);
   const [packFormat, setPackFormat] = useState<PackFormat>("both");
   const shipsPhysical = !isPack || packFormat !== "digital";
 

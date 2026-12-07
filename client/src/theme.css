@@ -103,3 +103,41 @@
 @page {
   margin: 14mm;
 }
+
+/* Pack opening (Dec 7, 2026): the foil pouch sheen, the tear, the
+   one-at-a-time spinning reveals, and the Legendary-only fireworks.
+   Used by client/src/PackOpening.tsx. */
+@keyframes bb-foil-shine {
+  0% { background-position: 130% 0; }
+  55% { background-position: -30% 0; }
+  100% { background-position: -30% 0; }
+}
+@keyframes bb-pack-idle {
+  0%, 100% { transform: translateY(0) rotate(-0.6deg); }
+  50% { transform: translateY(-8px) rotate(0.6deg); }
+}
+@keyframes bb-tear-top {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(-46px) rotate(-7deg); opacity: 0; }
+}
+@keyframes bb-card-spin-in {
+  0% { transform: perspective(1100px) rotateY(0deg) scale(0.7); opacity: 0; }
+  55% { opacity: 1; }
+  100% { transform: perspective(1100px) rotateY(720deg) scale(1); opacity: 1; }
+}
+@keyframes bb-card-spin-in-slow {
+  0% { transform: perspective(1100px) rotateY(0deg) scale(0.6); opacity: 0; }
+  100% { transform: perspective(1100px) rotateY(1080deg) scale(1); opacity: 1; }
+}
+@keyframes bb-firework {
+  0% { transform: rotate(var(--fw-angle)) translateY(0) scale(1); opacity: 1; }
+  100% { transform: rotate(var(--fw-angle)) translateY(-118px) scale(0.4); opacity: 0; }
+}
+@keyframes bb-celebration-glow {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@keyframes bb-secret-pulse {
+  0%, 100% { box-shadow: 0 0 42px 6px rgba(190, 18, 38, 0.45); }
+  50% { box-shadow: 0 0 74px 14px rgba(190, 18, 38, 0.75); }
+}

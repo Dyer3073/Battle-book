@@ -58,6 +58,16 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 7, 2026 — Tier & branch packs, the pack counter, the opening ──
+  {
+    id: "wc-tier-branch-packs",
+    date: "2026-12-07", dateLabel: "Dec 7, 2026", at: Date.UTC(2026, 11, 7, 22, 0, 0),
+    tag: "NEW",
+    title: "Tier & branch packs, a Digital Packs counter, and the full-screen pack opening",
+    line: "The Outpost's new Digital Packs counter sells five tier packs — Common through Legendary, odds posted on every pack, the better packs guaranteeing a card at their tier or better and the Legendary pack's first slot always Legendary — and every tier as a branch pack for the six branches, drawing only from that branch's cards. Every pack you buy now seals into the counter and the Digital Binder until you tear it open on a dedicated full-screen opening: the real foil wrapper in its own colors, the tear, the cards one at a time spinning in — and only a Legendary pull fires the fireworks and the anthem, while a secret pull keeps its own black-and-red reveal. My Collection joins the shop with the same name search and rarity/branch filters as the binder, and your initials at the top of Home now open My Account — Customize and Cards & Digital Binder in one place.",
+    view: "outpost", openIn: M,
+  },
+
   // ── Dec 7, 2026 — Dual-format packs + the full set, live ──
   {
     id: "wc-dual-format",

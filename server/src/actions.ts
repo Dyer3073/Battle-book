@@ -23,9 +23,10 @@ import {
   charityName,
   computeDonationCents,
   computeUnitPriceCents,
-  drawLegendsPack,
+  drawLegendsPackFor,
   generateOrderId,
   normalizePackFormat,
+  PACK_PRODUCT_SPECS,
   physicalFulfillableDraw,
   type PackFormat,
   isCustomKind,
@@ -38,7 +39,6 @@ import {
 } from "./outpostLogic";
 import {
   COSMETIC_BY_ID,
-  DIGITAL_PACK_PRODUCT_ID,
   GIFTABLE_PRODUCT_IDS,
   PERSONALIZABLE_PRODUCT_IDS,
   PERSONALIZATION_UPCHARGE_CENTS,
@@ -9543,12 +9543,17 @@ export const Actions = {
         // digital copies), physicalDraw (the printed twin of a
         // digital pack, app-only cards filtered out). Grants settle
         // below, once the order exists.
+        // Every pack product (PACK_PRODUCT_SPECS: the mystery pack,
+        // the digital pack, and the 35 tier/branch SKUs) draws here
+        // through drawLegendsPackFor — standard packs use the
+        // original standard-odds draw; tier/branch packs use their
+        // spec's odds table and branch pool.
         let packFormat: PackFormat | null = null;
-        if (def.id === MYSTERY_PACK_PRODUCT_ID || def.id === DIGITAL_PACK_PRODUCT_ID) {
+        if (PACK_PRODUCT_SPECS.has(def.id)) {
           packFormat = normalizePackFormat(design["format"]);
         }
         if (def.id === MYSTERY_PACK_PRODUCT_ID) {
-          const draws = Array.from({ length: item.qty }, () => drawLegendsPack());
+          const draws = Array.from({ length: item.qty }, () => drawLegendsPackFor(def.id));
           design = {
             format: packFormat ?? "both",
             ...(packFormat !== "digital" ? { packDraw: draws } : {}),
@@ -9556,8 +9561,12 @@ export const Actions = {
             ...(gift ? { gift } : {}),
           };
         }
-        if (def.id === DIGITAL_PACK_PRODUCT_ID) {
-          const draws = Array.from({ length: item.qty }, () => drawLegendsPack());
+        if (PACK_PRODUCT_SPECS.has(def.id) && def.id !== MYSTERY_PACK_PRODUCT_ID) {
+          // Digital-native packs (the digital pack + tier/branch
+          // SKUs): the draw seals in-app (grant below); in
+          // both/physical format the same draw is also printed and
+          // shipped, app-only cards filtered out.
+          const draws = Array.from({ length: item.qty }, () => drawLegendsPackFor(def.id));
           design = {
             format: packFormat ?? "both",
             ...(packFormat !== "physical" ? { digitalDraw: draws } : {}),
@@ -9649,10 +9658,11 @@ export const Actions = {
       }
       // Extras grants, applied at order time like the pack draws:
       // cosmetics join the buyer's collection, supporter passes
-      // extend supporter status (one pass term per unit), and a
-      // digital pack's drawn cards join the buyer's digital binder.
-      // Grants are records of the order request; while checkout is
-      // gated they settle with the request, the same as the draw.
+      // extend supporter status (one pass term per unit), and every
+      // pack's digital draw seals into an unopened pack the buyer
+      // opens when they choose. Grants are records of the order
+      // request; while checkout is gated they settle with the
+      // request, the same as the draw.
       for (const line of lines) {
         if (isCosmeticProductId(line.productId) && COSMETIC_BY_ID.has(line.productId)) {
           await grantCosmetic(ctx, me.id, line.productId);
@@ -9666,27 +9676,16 @@ export const Actions = {
             });
           }
         }
-        if (line.productId === DIGITAL_PACK_PRODUCT_ID && line.format !== "physical") {
-          const draws = Array.isArray(line.design["digitalDraw"])
-            ? (line.design["digitalDraw"] as unknown[])
-            : [];
-          for (const pack of draws) {
-            const ids = Array.isArray(pack) ? (pack as string[]) : [];
-            for (const cardId of ids) {
-              await db.insert(schema.memberDigitalCards).values({
-                profileId: me.id,
-                cardId,
-                orderId,
-              });
-            }
-          }
-        }
-        // Dual-format twin: a mystery pack ordered in both/digital
-        // format seals the SAME draw into one sealed digital pack
-        // per pack in the line. The cards join the buyer's digital
-        // collection when they open the twin in the Digital Binder
-        // (openSealedDigitalPack) — the reveal is the buyer's.
-        if (line.productId === MYSTERY_PACK_PRODUCT_ID && line.format !== "physical") {
+        // Sealed digital packs (Dec 7, 2026): EVERY pack product's
+        // digital draw seals into one sealed pack per pack in the
+        // line — the mystery pack's dual-format twin, and the
+        // digital-native packs (digital pack + tier/branch SKUs)
+        // themselves. The cards join the buyer's digital collection
+        // only when they open the pack — in the shop's Digital Packs
+        // counter or the Digital Binder (openSealedDigitalPack) —
+        // so the reveal is always the buyer's, on the dedicated
+        // opening screen. A physical-only format seals nothing.
+        if (PACK_PRODUCT_SPECS.has(line.productId) && line.format !== "physical") {
           const draws = Array.isArray(line.design["digitalDraw"])
             ? (line.design["digitalDraw"] as unknown[])
             : [];
@@ -9696,6 +9695,7 @@ export const Actions = {
             await db.insert(schema.memberSealedPacks).values({
               profileId: me.id,
               orderId,
+              productId: line.productId,
               cardIdsJson: JSON.stringify(ids),
             });
           }
@@ -9733,7 +9733,12 @@ export const Actions = {
       }),
       digitalCards: z.array(z.object({ cardId: z.string(), count: z.number() })),
       sealedPacks: z.array(
-        z.object({ id: z.number(), orderId: z.string(), cardCount: z.number() }),
+        z.object({
+          id: z.number(),
+          orderId: z.string(),
+          cardCount: z.number(),
+          productId: z.string(),
+        }),
       ),
     }),
     async handler(ctx) {
@@ -9791,7 +9796,7 @@ export const Actions = {
           } catch {
             cardCount = 0;
           }
-          return { id: r.id, orderId: r.orderId, cardCount };
+          return { id: r.id, orderId: r.orderId, cardCount, productId: r.productId };
         }),
       };
     },
@@ -9799,7 +9804,7 @@ export const Actions = {
 
   openSealedDigitalPack: defineAction({
     description:
-      "Opens one of the signed-in member's sealed digital twin packs (granted by a dual-format mystery pack order): the pack's recorded server draw joins the member's digital collection in the Digital Binder and the pack is marked opened. Opening an already-open pack returns its card ids again without granting duplicates. A pack that isn't the member's is refused.",
+      "Opens one of the signed-in member's sealed digital packs (a dual-format mystery pack's twin, or a digital-native pack — the digital pack and the tier/branch SKUs): the pack's recorded server draw joins the member's digital collection and the pack is marked opened. Opening an already-open pack returns its card ids again without granting duplicates. A pack that isn't the member's is refused.",
     request: z.object({ packId: z.number().int() }),
     response: z.object({ ok: z.literal(true), cardIds: z.array(z.string()) }),
     async handler(ctx, args): Promise<{ ok: true; cardIds: string[] }> {

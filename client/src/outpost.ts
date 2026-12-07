@@ -411,6 +411,139 @@ export const OUTPOST_PRODUCTS: OutpostProduct[] = [
   },
 ];
 
+/* ------------- Tier & branch pack SKUs (Dec 7, 2026) ------------- */
+// Display mirrors of the server's tier & branch pack products
+// (server/src/outpostLogic.ts — ids, titles, and prices MUST
+// agree; the server's draw specs govern). Five tier packs whose
+// odds climb toward the named tier, and every tier as a branch
+// pack for the six branches, drawing only from that branch's pool.
+// Odds are always posted (Christian's pack spec): the secret cards
+// ride inside the Legendary rate and are never in the posted odds.
+// Prices ascend the preview ladder $2.99 → $14.99 with the Rare
+// tier anchored to the physical Mystery Pack's $9.99 — see the
+// server copy for the derivation note. These packs are sold from
+// the shop's Digital Packs counter, not the main shop grid.
+
+export interface PackTierDisplay {
+  tier: string;
+  label: string;
+  priceCents: number;
+  /** Posted per-slot odds line, e.g. "Common 55% · … · Legendary 0.5%". */
+  oddsLine: string;
+  /** The pack's floor guarantee, or "" when the tier has none. */
+  guarantee: string;
+}
+
+export const PACK_TIER_DISPLAY: PackTierDisplay[] = [
+  {
+    tier: "common",
+    label: "Common",
+    priceCents: 299,
+    oddsLine: "Common 55% · Uncommon 30% · Rare 10% · Epic 4.5% · Legendary 0.5%",
+    guarantee: "",
+  },
+  {
+    tier: "uncommon",
+    label: "Uncommon",
+    priceCents: 499,
+    oddsLine: "Common 45% · Uncommon 33% · Rare 14% · Epic 7% · Legendary 1%",
+    guarantee: "At least one card is Uncommon or better.",
+  },
+  {
+    tier: "rare",
+    label: "Rare",
+    priceCents: 999,
+    oddsLine: "Common 35% · Uncommon 32% · Rare 20% · Epic 11% · Legendary 2%",
+    guarantee: "At least one card is Rare or better.",
+  },
+  {
+    tier: "epic",
+    label: "Epic",
+    priceCents: 1299,
+    oddsLine: "Common 25% · Uncommon 30% · Rare 24% · Epic 16% · Legendary 5%",
+    guarantee: "At least one card is Epic or better.",
+  },
+  {
+    tier: "legendary",
+    label: "Legendary",
+    priceCents: 1499,
+    oddsLine: "Common 20% · Uncommon 28% · Rare 26% · Epic 21% · Legendary 5%",
+    guarantee: "Slot 1 is always a Legendary card.",
+  },
+];
+
+export const PACK_BRANCH_DISPLAY: { branch: string; slug: string }[] = [
+  { branch: "Marine Corps", slug: "marines" },
+  { branch: "Army", slug: "army" },
+  { branch: "Navy", slug: "navy" },
+  { branch: "Air Force", slug: "air-force" },
+  { branch: "Space Force", slug: "space-force" },
+  { branch: "Coast Guard", slug: "coast-guard" },
+];
+
+export function packProductIdDisplay(tier: string, branchSlug: string | null): string {
+  return branchSlug ? `legends-pack-${tier}-${branchSlug}` : `legends-pack-${tier}`;
+}
+
+const PACK_PRODUCTION_NOTE =
+  "Drawn server-side the moment your order is placed, and sealed into your Digital Packs counter — tear it open there or in the Digital Binder whenever you're ready. Orders are requests while checkout is gated: no charge today.";
+
+for (const t of PACK_TIER_DISPLAY) {
+  OUTPOST_PRODUCTS.push({
+    id: packProductIdDisplay(t.tier, null),
+    title: `Legends ${t.label} Pack \u2014 5 Cards`,
+    subtitle: `${t.label} pack odds \u00b7 all branches`,
+    description:
+      `Five Legends cards drawn at ${t.label} pack odds \u2014 ${t.oddsLine} per slot. ` +
+      (t.guarantee ? `${t.guarantee} ` : "") +
+      "Secret cards ride inside the Legendary rate and are never in the posted odds. " +
+      "Buying either format gets you both by default \u2014 the same draw sealed in the app and printed for shipping \u2014 unless you pick one format only; app-only cards are never printed.",
+    kind: "stock",
+    route: "maker",
+    basePriceCents: t.priceCents,
+    pricePlaceholder: false,
+    productionNote: PACK_PRODUCTION_NOTE,
+    options: [],
+    rights: "original",
+  });
+  for (const b of PACK_BRANCH_DISPLAY) {
+    OUTPOST_PRODUCTS.push({
+      id: packProductIdDisplay(t.tier, b.slug),
+      title: `${b.branch} Legends ${t.label} Pack \u2014 5 Cards`,
+      subtitle: `${t.label} pack odds \u00b7 ${b.branch} cards only`,
+      description:
+        `Five Legends cards drawn only from the ${b.branch} pool at ${t.label} pack odds \u2014 ${t.oddsLine} per slot. ` +
+        (t.guarantee ? `${t.guarantee} ` : "") +
+        `This branch's secret cards ride inside its Legendary rate and are never in the posted odds. ` +
+        "Buying either format gets you both by default \u2014 the same draw sealed in the app and printed for shipping \u2014 unless you pick one format only; app-only cards are never printed.",
+      kind: "stock",
+      route: "maker",
+      basePriceCents: t.priceCents,
+      pricePlaceholder: false,
+      productionNote: PACK_PRODUCTION_NOTE,
+      options: [],
+      rights: "original",
+    });
+  }
+}
+
+/** Every Legends pack product id (the mystery pack, the digital
+ * pack, and the 35 tier/branch SKUs) — the shop grid keeps these
+ * out of the general product tiles; they sell from the Digital
+ * Packs counter. */
+export const PACK_PRODUCT_IDS: string[] = [
+  "mystery-card-pack",
+  "legends-digital-pack",
+  ...PACK_TIER_DISPLAY.flatMap((t) => [
+    packProductIdDisplay(t.tier, null),
+    ...PACK_BRANCH_DISPLAY.map((b) => packProductIdDisplay(t.tier, b.slug)),
+  ]),
+];
+
+export function isPackProductIdDisplay(productId: string): boolean {
+  return PACK_PRODUCT_IDS.includes(productId);
+}
+
 export const OUTPOST_PRODUCT_BY_ID = new Map(OUTPOST_PRODUCTS.map((p) => [p.id, p]));
 
 /** The shop's original-design set for the custom patch's center

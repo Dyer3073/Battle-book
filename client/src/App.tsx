@@ -310,7 +310,7 @@ type OfficerEntry,
 import { GlobalSearch } from "./GlobalSearch";
 import LibraryView, { type LibraryFocus } from "./LibraryView";
 import { OutpostView } from "./OutpostView";
-import { DigitalBinderView, ExtrasView, ProfileCosmeticsStrip } from "./ExtrasView";
+import { AccountHubView, DigitalBinderView, ExtrasView, ProfileCosmeticsStrip } from "./ExtrasView";
 import { CardCheckView } from "./CardCheckView";
 import { COSMETIC_DISPLAY_BY_ID } from "./extras";
 import { LeadershipPortalView, UnitEventsHomeCard } from "./LeadershipPortalView";
@@ -531,7 +531,7 @@ type Profile = NonNullable<ApiResponse<typeof api, "getProfile">["profile"]>;
 type Story = ApiResponse<typeof api, "getNews">["stories"][number];
 type Contribution = ApiResponse<typeof api, "listContributions">["contributions"][number];
 type PlanResult = ApiResponse<typeof api, "generatePlan">;
-type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "library" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "outpost" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "volunteer" | "pme" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged" | "leadership" | "extras" | "cardbinder" | "cardcheck";
+type View = "home" | "starthere" | "bootcamp" | "officer" | "getready" | "library" | "mos" | "ranks" | "uniforms" | "benefits" | "deals" | "gear" | "outpost" | "lingo" | "weapons" | "trails" | "installation" | "emergency" | "medical" | "transition" | "pay" | "pcs" | "family" | "claims" | "claimtracker" | "readiness" | "retirement" | "records" | "states" | "care" | "find" | "changejob" | "switchbranches" | "education" | "combat" | "fieldcraft" | "fieldtools" | "warstories" | "wallofhonor" | "thisday" | "mentors" | "people" | "spousehub" | "spouseconnect" | "traditions" | "mailcall" | "timeline" | "fitness" | "news" | "checkin" | "review" | "paths" | "deadlines" | "binder" | "feedback" | "alerts" | "buddy" | "more" | "reserve" | "rights" | "les" | "homeloan" | "ribbons" | "deployment" | "volunteer" | "pme" | "partners" | "clearance" | "kids" | "travelhq" | "taxes" | "voting" | "healthhq" | "nutrition" | "songs" | "specops" | "alliedsf" | "components" | "quals" | "reenlist" | "recruiters" | "commissioning" | "cool" | "assignments" | "evals" | "fedjobs" | "tsp" | "parents" | "rotc" | "channels" | "relief" | "paycharts" | "chaplains" | "honors" | "oconus" | "calculators" | "first30" | "trainers" | "emergencydeck" | "firstyear" | "boardprep" | "writing" | "ides" | "clepjst" | "housing" | "carbuying" | "opsec" | "giveback" | "spousework" | "caregiver" | "germany" | "credit" | "barracks" | "generalorders" | "retireewear" | "whatchanged" | "leadership" | "extras" | "cardbinder" | "cardcheck" | "account";
 type MemberStory = ApiResponse<typeof api, "listWarStories">["stories"][number];
 type MemberTribute = ApiResponse<typeof api, "listTributes">["tributes"][number];
 type MemberMentor = ApiResponse<typeof api, "listMentors">["mentors"][number];
@@ -1604,6 +1604,7 @@ export function App() {
         {view === "outpost" && <OutpostView profile={profile} gearSearch={<GearView />} />}
         {view === "extras" && <ExtrasView profile={profile} go={(v) => setView(v as View)} />}
         {view === "cardbinder" && <DigitalBinderView />}
+        {view === "account" && <AccountHubView profile={profile} go={(v) => setView(v as View)} />}
         {view === "cardcheck" && <CardCheckView />}
         {view === "leadership" && <LeadershipPortalView profile={profile} go={(v) => setView(v as View)} />}
         {view === "lingo" && <LingoView focusAnchor={pendingAnchor} focusCard={pendingCard} />}
@@ -5985,6 +5986,16 @@ function AnnouncementBanner({ profileId }: { profileId: number }) {
   );
 }
 
+/** The member's account-logo initials for the Home header hub:
+ * first letters of the first and last name words ("Christian
+ * Dyer" → "CD"); a single word gives its first two letters. */
+function accountInitials(displayName: string | null | undefined): string {
+  const words = (displayName ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "BB";
+  if (words.length === 1) return (words[0] ?? "B").slice(0, 2).toUpperCase();
+  return `${words[0]?.[0] ?? ""}${words[words.length - 1]?.[0] ?? ""}`.toUpperCase();
+}
+
 function HomeView({
   profile,
   go,
@@ -6284,6 +6295,18 @@ function HomeView({
               {unreadAlerts}
             </span>
           ) : null}
+        </button>
+        {/* Account-logo hub (Dec 7, 2026): the member's initials
+            beside the shop and the bell — tapping opens My Account
+            (Customize + Cards & Digital Binder tabs). More → My
+            Account keeps its tiles as a second door. */}
+        <button
+          type="button"
+          aria-label="Open My Account — Customize and Cards & Digital Binder"
+          onClick={() => go("account")}
+          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[var(--accent)] bg-[var(--surface)] font-display text-base font-black text-[var(--text)]"
+        >
+          {accountInitials(profile.displayName)}
         </button>
       </header>
       {/* Calm Home: Search is the front door and stays — it sticks

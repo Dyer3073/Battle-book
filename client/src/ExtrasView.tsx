@@ -43,113 +43,18 @@ import {
   type PackFormat,
 } from "./outpost";
 import {
+  LEGENDS_BRANCHES,
   LEGENDS_CARDS,
-  LEGENDS_CARD_BY_ID,
+  LEGENDS_JOINT_BRANCH,
   LEGENDS_SECRET_CARDS,
   LEGENDS_TIER_BY_ID,
+  branchOfCard,
   type LegendsCard,
   type LegendsCardRef,
 } from "./legendsCards";
-import imgSecretFront from "./assets/outpost/cards/secret-devil-duck-front.webp";
-import imgSecretBack from "./assets/outpost/cards/secret-devil-duck-back.webp";
-import imgSecretWilliamPerkinsFront from "./assets/outpost/cards/secret-william-perkins-front.webp";
-import imgSecretWilliamPerkinsBack from "./assets/outpost/cards/secret-william-perkins-back.webp";
-import imgSecretHashmarkJohnsonFront from "./assets/outpost/cards/secret-hashmark-johnson-front.webp";
-import imgSecretHashmarkJohnsonBack from "./assets/outpost/cards/secret-hashmark-johnson-back.webp";
-import imgSecretGuyGabaldonFront from "./assets/outpost/cards/secret-guy-gabaldon-front.webp";
-import imgSecretGuyGabaldonBack from "./assets/outpost/cards/secret-guy-gabaldon-back.webp";
-import imgSecretChuckMawhinneyFront from "./assets/outpost/cards/secret-chuck-mawhinney-front.webp";
-import imgSecretChuckMawhinneyBack from "./assets/outpost/cards/secret-chuck-mawhinney-back.webp";
-import imgSecretFirstFlagSuribachiFront from "./assets/outpost/cards/secret-first-flag-suribachi-front.webp";
-import imgSecretFirstFlagSuribachiBack from "./assets/outpost/cards/secret-first-flag-suribachi-back.webp";
-import imgSecretGhostArmyFront from "./assets/outpost/cards/secret-ghost-army-front.webp";
-import imgSecretGhostArmyBack from "./assets/outpost/cards/secret-ghost-army-back.webp";
-import imgSecretTiborRubinFront from "./assets/outpost/cards/secret-tibor-rubin-front.webp";
-import imgSecretTiborRubinBack from "./assets/outpost/cards/secret-tibor-rubin-back.webp";
-import imgSecretRitchieBoysFront from "./assets/outpost/cards/secret-ritchie-boys-front.webp";
-import imgSecretRitchieBoysBack from "./assets/outpost/cards/secret-ritchie-boys-back.webp";
-import imgSecretRubyBradleyFront from "./assets/outpost/cards/secret-ruby-bradley-front.webp";
-import imgSecretRubyBradleyBack from "./assets/outpost/cards/secret-ruby-bradley-back.webp";
-import imgSecretEddieSlovikFront from "./assets/outpost/cards/secret-eddie-slovik-front.webp";
-import imgSecretEddieSlovikBack from "./assets/outpost/cards/secret-eddie-slovik-back.webp";
-import imgSecretUssIndianapolisFront from "./assets/outpost/cards/secret-uss-indianapolis-front.webp";
-import imgSecretUssIndianapolisBack from "./assets/outpost/cards/secret-uss-indianapolis-back.webp";
-import imgSecretErnestEvansFront from "./assets/outpost/cards/secret-ernest-evans-front.webp";
-import imgSecretErnestEvansBack from "./assets/outpost/cards/secret-ernest-evans-back.webp";
-import imgSecretGoldenThirteenFront from "./assets/outpost/cards/secret-golden-thirteen-front.webp";
-import imgSecretGoldenThirteenBack from "./assets/outpost/cards/secret-golden-thirteen-back.webp";
-import imgSecretUssBarbFront from "./assets/outpost/cards/secret-uss-barb-front.webp";
-import imgSecretUssBarbBack from "./assets/outpost/cards/secret-uss-barb-back.webp";
-import imgSecretHopperMothFront from "./assets/outpost/cards/secret-hopper-moth-front.webp";
-import imgSecretHopperMothBack from "./assets/outpost/cards/secret-hopper-moth-back.webp";
-import imgSecretLanceSijanFront from "./assets/outpost/cards/secret-lance-sijan-front.webp";
-import imgSecretLanceSijanBack from "./assets/outpost/cards/secret-lance-sijan-back.webp";
-import imgSecretBat21Front from "./assets/outpost/cards/secret-bat-21-front.webp";
-import imgSecretBat21Back from "./assets/outpost/cards/secret-bat-21-back.webp";
-import imgSecretOperationBoloFront from "./assets/outpost/cards/secret-operation-bolo-front.webp";
-import imgSecretOperationBoloBack from "./assets/outpost/cards/secret-operation-bolo-back.webp";
-import imgSecretProjectCoronaFront from "./assets/outpost/cards/secret-project-corona-front.webp";
-import imgSecretProjectCoronaBack from "./assets/outpost/cards/secret-project-corona-back.webp";
-import imgSecretStevenBennettFront from "./assets/outpost/cards/secret-steven-bennett-front.webp";
-import imgSecretStevenBennettBack from "./assets/outpost/cards/secret-steven-bennett-back.webp";
-import imgSecretProjectWestFordFront from "./assets/outpost/cards/secret-project-west-ford-front.webp";
-import imgSecretProjectWestFordBack from "./assets/outpost/cards/secret-project-west-ford-back.webp";
-import imgSecretVelaIncidentFront from "./assets/outpost/cards/secret-vela-incident-front.webp";
-import imgSecretVelaIncidentBack from "./assets/outpost/cards/secret-vela-incident-back.webp";
-import imgSecretGpsPublicDayFront from "./assets/outpost/cards/secret-gps-public-day-front.webp";
-import imgSecretGpsPublicDayBack from "./assets/outpost/cards/secret-gps-public-day-back.webp";
-import imgSecretX37BSecretMissionsFront from "./assets/outpost/cards/secret-x37b-secret-missions-front.webp";
-import imgSecretX37BSecretMissionsBack from "./assets/outpost/cards/secret-x37b-secret-missions-back.webp";
-import imgSecretStarfishPrimeFront from "./assets/outpost/cards/secret-starfish-prime-front.webp";
-import imgSecretStarfishPrimeBack from "./assets/outpost/cards/secret-starfish-prime-back.webp";
-import imgSecretOverlandReliefFront from "./assets/outpost/cards/secret-overland-relief-front.webp";
-import imgSecretOverlandReliefBack from "./assets/outpost/cards/secret-overland-relief-back.webp";
-import imgSecretMarcusHannaFront from "./assets/outpost/cards/secret-marcus-hanna-front.webp";
-import imgSecretMarcusHannaBack from "./assets/outpost/cards/secret-marcus-hanna-back.webp";
-import imgSecretJohnCullenFront from "./assets/outpost/cards/secret-john-cullen-front.webp";
-import imgSecretJohnCullenBack from "./assets/outpost/cards/secret-john-cullen-back.webp";
-import imgSecretUscgcTaneyFront from "./assets/outpost/cards/secret-uscgc-taney-front.webp";
-import imgSecretUscgcTaneyBack from "./assets/outpost/cards/secret-uscgc-taney-back.webp";
-import imgSecretUscgcTamaroaFront from "./assets/outpost/cards/secret-uscgc-tamaroa-front.webp";
-import imgSecretUscgcTamaroaBack from "./assets/outpost/cards/secret-uscgc-tamaroa-back.webp";
-
-/** Secret-card art, keyed by card id. Imported here — not by
- * legendsCards.ts — so the set gallery never pictures a secret;
- * the binder renders a secret's art only for a member who pulled
- * that secret. */
-const SECRET_ART: Record<string, { front: string; back: string }> = {
-  "secret-devil-duck": { front: imgSecretFront, back: imgSecretBack },
-  "secret-william-perkins": { front: imgSecretWilliamPerkinsFront, back: imgSecretWilliamPerkinsBack },
-  "secret-hashmark-johnson": { front: imgSecretHashmarkJohnsonFront, back: imgSecretHashmarkJohnsonBack },
-  "secret-guy-gabaldon": { front: imgSecretGuyGabaldonFront, back: imgSecretGuyGabaldonBack },
-  "secret-chuck-mawhinney": { front: imgSecretChuckMawhinneyFront, back: imgSecretChuckMawhinneyBack },
-  "secret-first-flag-suribachi": { front: imgSecretFirstFlagSuribachiFront, back: imgSecretFirstFlagSuribachiBack },
-  "secret-ghost-army": { front: imgSecretGhostArmyFront, back: imgSecretGhostArmyBack },
-  "secret-tibor-rubin": { front: imgSecretTiborRubinFront, back: imgSecretTiborRubinBack },
-  "secret-ritchie-boys": { front: imgSecretRitchieBoysFront, back: imgSecretRitchieBoysBack },
-  "secret-ruby-bradley": { front: imgSecretRubyBradleyFront, back: imgSecretRubyBradleyBack },
-  "secret-eddie-slovik": { front: imgSecretEddieSlovikFront, back: imgSecretEddieSlovikBack },
-  "secret-uss-indianapolis": { front: imgSecretUssIndianapolisFront, back: imgSecretUssIndianapolisBack },
-  "secret-ernest-evans": { front: imgSecretErnestEvansFront, back: imgSecretErnestEvansBack },
-  "secret-golden-thirteen": { front: imgSecretGoldenThirteenFront, back: imgSecretGoldenThirteenBack },
-  "secret-uss-barb": { front: imgSecretUssBarbFront, back: imgSecretUssBarbBack },
-  "secret-hopper-moth": { front: imgSecretHopperMothFront, back: imgSecretHopperMothBack },
-  "secret-lance-sijan": { front: imgSecretLanceSijanFront, back: imgSecretLanceSijanBack },
-  "secret-bat-21": { front: imgSecretBat21Front, back: imgSecretBat21Back },
-  "secret-operation-bolo": { front: imgSecretOperationBoloFront, back: imgSecretOperationBoloBack },
-  "secret-project-corona": { front: imgSecretProjectCoronaFront, back: imgSecretProjectCoronaBack },
-  "secret-steven-bennett": { front: imgSecretStevenBennettFront, back: imgSecretStevenBennettBack },
-  "secret-project-west-ford": { front: imgSecretProjectWestFordFront, back: imgSecretProjectWestFordBack },
-  "secret-vela-incident": { front: imgSecretVelaIncidentFront, back: imgSecretVelaIncidentBack },
-  "secret-gps-public-day": { front: imgSecretGpsPublicDayFront, back: imgSecretGpsPublicDayBack },
-  "secret-x37b-secret-missions": { front: imgSecretX37BSecretMissionsFront, back: imgSecretX37BSecretMissionsBack },
-  "secret-starfish-prime": { front: imgSecretStarfishPrimeFront, back: imgSecretStarfishPrimeBack },
-  "secret-overland-relief": { front: imgSecretOverlandReliefFront, back: imgSecretOverlandReliefBack },
-  "secret-marcus-hanna": { front: imgSecretMarcusHannaFront, back: imgSecretMarcusHannaBack },
-  "secret-john-cullen": { front: imgSecretJohnCullenFront, back: imgSecretJohnCullenBack },
-  "secret-uscgc-taney": { front: imgSecretUscgcTaneyFront, back: imgSecretUscgcTaneyBack },
-  "secret-uscgc-tamaroa": { front: imgSecretUscgcTamaroaFront, back: imgSecretUscgcTamaroaBack },
-};
+import { SECRET_ART } from "./secretArt";
+import { FoilPack, PackOpeningExperience } from "./PackOpening";
+import { packIdentity } from "./packs";
 
 type Profile = NonNullable<ApiResponse<typeof api, "getProfile">["profile"]>;
 export type ExtrasState = ApiResponse<typeof api, "getExtrasState">;
@@ -246,7 +151,7 @@ export function ProfileCosmeticsStrip({ profile }: { profile: Profile }) {
 // (the server applies the same rule). The give-back charity pick
 // rides along like every Outpost order.
 
-function DigitalOrderForm({
+export function DigitalOrderForm({
   productId,
   priceCents,
   cta,
@@ -779,6 +684,7 @@ function BinderTile({
         </div>
       );
     }
+    const duckArt = SECRET_ART["secret-devil-duck"];
     return (
       <div className="w-full">
         <button
@@ -789,7 +695,7 @@ function BinderTile({
           className="block w-full"
         >
           <img
-            src={flipped ? imgSecretBack : imgSecretFront}
+            src={flipped ? duckArt?.back : duckArt?.front}
             alt={`Secret card \u2014 Devil Duck, card ${flipped ? "back" : "front"}`}
             className="aspect-[5/7] w-full rounded-[var(--radius)] border-2 border-[#b8860b] object-cover"
             loading="lazy"
@@ -886,67 +792,191 @@ function SecretBinderTile({ cardRef, count }: { cardRef: LegendsCardRef; count: 
   );
 }
 
-/* Sealed twin packs: the digital half of a dual-format mystery pack
- * order, waiting unopened in the binder. Opening one reveals the
- * exact draw the physical pack held and files the cards into the
- * collection. */
-function SealedTwinPacks({
-  packs,
-}: {
-  packs: { id: number; orderId: string; cardCount: number }[];
-}) {
+export interface SealedPackInfo {
+  id: number;
+  orderId: string;
+  cardCount: number;
+  productId: string;
+}
+
+/* Sealed packs waiting unopened: the digital twins of dual-format
+ * physical orders AND the digital-native packs themselves (the
+ * digital pack and every tier/branch SKU seal their draw at order
+ * time). Opening one takes the member to the dedicated full-screen
+ * opening experience (PackOpening.tsx) — the pack alone, the tear,
+ * the one-at-a-time spinning reveal — and files the cards into the
+ * collection. The same list drives the shop's Digital Packs
+ * counter, so a pack can be torn open from either place. */
+export function SealedPacks({ packs }: { packs: SealedPackInfo[] }) {
   const queryClient = useQueryClient();
-  const [revealed, setRevealed] = useState<string[] | null>(null);
-  const [openError, setOpenError] = useState("");
-  const open = useMutation({
-    mutationFn: (packId: number) => api.openSealedDigitalPack({ packId }),
-    onSuccess: (res) => {
-      setRevealed(res.cardIds);
-      void queryClient.invalidateQueries({ queryKey: ["extras-state"] });
-    },
-    onError: (err) => setOpenError(err instanceof Error ? err.message : "That pack didn't open."),
-  });
-  if (packs.length === 0 && !revealed) return null;
+  const [openingId, setOpeningId] = useState<number | null>(null);
+  const opening = packs.find((p) => p.id === openingId) ?? null;
+  if (packs.length === 0) return null;
   return (
     <div className="mb-6 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
-      <h4 className="font-display text-lg font-bold text-[var(--text)]">Sealed twin packs</h4>
+      <h4 className="font-display text-lg font-bold text-[var(--text)]">Sealed packs \u2014 waiting to be torn open</h4>
       <p className="mt-1 text-sm text-[var(--text)]">
-        The digital half of your physical pack orders \u2014 the same cards, sealed. Open one to file
-        its cards into the binder.
+        Every pack you buy seals its draw here (digital packs, and the digital twin of a physical
+        order) until you open it. Opening is a full-screen moment: the pack, the tear, the reveal.
       </p>
-      {packs.map((p) => (
-        <div key={p.id} className="mt-3 flex flex-wrap items-center gap-3">
-          <span className="text-sm font-semibold text-[var(--text)]">
-            Twin pack from order {p.orderId} \u2014 {p.cardCount} cards, unopened
-          </span>
-          <button
-            type="button"
-            className={btnPrimary}
-            disabled={open.isPending}
-            onClick={() => {
-              setOpenError("");
-              open.mutate(p.id);
-            }}
-          >
-            {open.isPending ? "Opening\u2026" : "Open pack"}
-          </button>
+      <div className="mt-4 flex flex-wrap gap-4">
+        {packs.map((p) => {
+          const identity = packIdentity(p.productId);
+          return (
+            <div key={p.id} className="flex w-32 flex-col items-center text-center">
+              <FoilPack identity={identity} width={104} />
+              <p className="mt-2 text-xs font-bold text-[var(--text)]">{identity.title}</p>
+              <p className="text-xs text-[var(--dim)]">
+                {p.cardCount} cards \u00b7 order {p.orderId}
+              </p>
+              <button
+                type="button"
+                className={`${btnPrimary} mt-2 px-3 py-2 text-sm`}
+                onClick={() => setOpeningId(p.id)}
+              >
+                Open pack
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {opening ? (
+        <PackOpeningExperience
+          identity={packIdentity(opening.productId)}
+          onOpen={async () => {
+            const res = await api.openSealedDigitalPack({ packId: opening.id });
+            void queryClient.invalidateQueries({ queryKey: ["extras-state"] });
+            return res.cardIds;
+          }}
+          onClose={() => setOpeningId(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/* --------------------- Collection search grid --------------------- */
+// The Legends collection with the search + filters Christian asked
+// for in the shop, the binder, and My Account alike (Dec 7, 2026):
+// search by card name, filter by rarity tier and by branch. Owned
+// cards stand in full color; the rest of the set waits in grey.
+// Secret cards are hidden until owned — an unpulled secret never
+// appears in search or filters, only the single hidden slot, and
+// only when no search or filter is narrowing the set.
+
+export function LegendsCollectionGrid({
+  counts,
+  stamps,
+}: {
+  counts: Map<string, number>;
+  stamps?: { cardId: string | null; mine: boolean; finisherCount: number }[];
+}) {
+  const [query, setQuery] = useState("");
+  const [tierFilter, setTierFilter] = useState<string>("all");
+  const [branchFilter, setBranchFilter] = useState<string>("all");
+  const q = query.trim().toLowerCase();
+  const filtering = q !== "" || tierFilter !== "all" || branchFilter !== "all";
+  const matches = (ref: LegendsCardRef) => {
+    if (q && !ref.name.toLowerCase().includes(q)) return false;
+    if (tierFilter === "secret") {
+      if (!ref.secret) return false;
+    } else if (tierFilter !== "all") {
+      if (ref.secret || ref.tier !== tierFilter) return false;
+    }
+    if (branchFilter !== "all" && branchOfCard(ref) !== branchFilter) return false;
+    return true;
+  };
+  const numbered = LEGENDS_CARDS.filter((c) => matches(c));
+  const ownedSecrets = LEGENDS_SECRET_CARDS.filter(
+    (c) => (counts.get(c.id) ?? 0) > 0 && matches(c),
+  );
+  const showHiddenSlot =
+    !filtering && ownedSecrets.length < LEGENDS_SECRET_CARDS.length;
+  const tierChips: { value: string; label: string }[] = [
+    { value: "all", label: "All rarities" },
+    { value: "legendary", label: "Legendary" },
+    { value: "epic", label: "Epic" },
+    { value: "rare", label: "Rare" },
+    { value: "uncommon", label: "Uncommon" },
+    { value: "common", label: "Common" },
+    { value: "secret", label: "Secret" },
+  ];
+  const branchChips: { value: string; label: string }[] = [
+    { value: "all", label: "All branches" },
+    ...LEGENDS_BRANCHES.map((b) => ({ value: b, label: b })),
+    { value: LEGENDS_JOINT_BRANCH, label: "Joint" },
+  ];
+  const chipCls = (active: boolean) =>
+    `rounded-full px-3 py-1.5 text-sm font-bold ${
+      active
+        ? "bg-[var(--accent)] text-[var(--accent-text)]"
+        : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+    }`;
+  return (
+    <div>
+      <div className="mb-4 space-y-3">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search your collection by card name\u2026"
+          aria-label="Search the Legends collection by card name"
+          className={inputCls}
+        />
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by rarity tier">
+          {tierChips.map((chip) => (
+            <button
+              key={chip.value}
+              type="button"
+              aria-pressed={tierFilter === chip.value}
+              onClick={() => setTierFilter(chip.value)}
+              className={chipCls(tierFilter === chip.value)}
+            >
+              {chip.label}
+            </button>
+          ))}
         </div>
-      ))}
-      {openError ? (
-        <p className="mt-2 text-sm font-semibold text-[var(--red)]" role="alert">{openError}</p>
-      ) : null}
-      {revealed ? (
-        <p className="mt-3 text-sm text-[var(--text)]" role="status">
-          <strong>Opened:</strong>{" "}
-          {revealed
-            .map((id) => {
-              const card = LEGENDS_CARD_BY_ID.get(id);
-              if (!card) return id;
-              return card.secret ? `SECRET \u2014 ${card.name}` : `${card.number} ${card.name}`;
-            })
-            .join(" \u00b7 ")}
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by branch">
+          {branchChips.map((chip) => (
+            <button
+              key={chip.value}
+              type="button"
+              aria-pressed={branchFilter === chip.value}
+              onClick={() => setBranchFilter(chip.value)}
+              className={chipCls(branchFilter === chip.value)}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {numbered.length === 0 && ownedSecrets.length === 0 ? (
+        <p className="text-sm text-[var(--dim)]" role="status">
+          No cards match that search \u2014 secrets stay hidden until you pull one.
         </p>
-      ) : null}
+      ) : (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3" aria-label="The Legends set, your collection">
+          {numbered.map((card) => {
+            const stamp = stamps?.find((s) => s.cardId === card.id && s.mine);
+            return (
+              <BinderTile
+                key={card.id}
+                card={card}
+                count={counts.get(card.id) ?? 0}
+                stampNote={
+                  stamp
+                    ? `★ Trial stamp earned — ${stamp.finisherCount} member${stamp.finisherCount === 1 ? "" : "s"} in the series`
+                    : null
+                }
+              />
+            );
+          })}
+          {ownedSecrets.map((c) => (
+            <SecretBinderTile key={c.id} cardRef={c} count={counts.get(c.id) ?? 0} />
+          ))}
+          {showHiddenSlot ? <BinderTile card={null} count={0} secret /> : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -983,34 +1013,63 @@ export function DigitalBinderView() {
           productId="legends-digital-pack"
           priceCents={499}
           cta="Buy a digital pack \u2014 5 cards"
-          doneNote="Pack drawn and recorded \u2014 your new cards are in the binder below. In the default dual format the printed twin is on its way too."
+          doneNote="Pack ordered \u2014 it waits sealed with your unopened packs below; tear it open whenever you're ready. In the default dual format the printed twin ships too."
           pack
         />
       </div>
-      <SealedTwinPacks packs={extrasQ.data?.sealedPacks ?? []} />
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3" aria-label="The Legends set, your binder">
-        {LEGENDS_CARDS.map((card) => {
-          const stamp = stamps.find((s) => s.cardId === card.id && s.mine);
-          return (
-            <BinderTile
-              key={card.id}
-              card={card}
-              count={counts.get(card.id) ?? 0}
-              stampNote={
-                stamp
-                  ? `★ Trial stamp earned — ${stamp.finisherCount} member${stamp.finisherCount === 1 ? "" : "s"} in the series`
-                  : null
-              }
-            />
-          );
-        })}
-        {ownedSecrets.map((c) => (
-          <SecretBinderTile key={c.id} cardRef={c} count={counts.get(c.id) ?? 0} />
-        ))}
-        {ownedSecrets.length < LEGENDS_SECRET_CARDS.length ? (
-          <BinderTile card={null} count={0} secret />
-        ) : null}
+      <SealedPacks packs={extrasQ.data?.sealedPacks ?? []} />
+      <LegendsCollectionGrid counts={counts} stamps={stamps} />
+    </div>
+  );
+}
+
+/* --------------------------- My Account hub --------------------------- */
+// The Home account-logo hub (Dec 7, 2026): the member's initials at
+// the top of Home open My Account — one place with the two tabs
+// Christian named: Customize (frames, banners, callsign plates,
+// themes — the Extras view) and Cards & Digital Binder (the
+// collection). More → My Account keeps its own tiles as-is; this
+// hub is the second, faster door.
+
+export function AccountHubView({ profile, go }: { profile: Profile; go: (v: string) => void }) {
+  const [tab, setTab] = useState<"customize" | "binder">("customize");
+  const tabCls = (active: boolean) =>
+    `rounded-full px-4 py-2 text-base font-bold ${
+      active
+        ? "bg-[var(--accent)] text-[var(--accent-text)]"
+        : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+    }`;
+  return (
+    <div>
+      <SectionHead
+        title="My Account"
+        sub="Your plate, your look, your cards. Customize carries your frames, banners, callsign plates, and themes; Cards & Digital Binder is your Legends collection \u2014 packs, sealed packs, and every card you've pulled."
+      />
+      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="My Account sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "customize"}
+          className={tabCls(tab === "customize")}
+          onClick={() => setTab("customize")}
+        >
+          Customize
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "binder"}
+          className={tabCls(tab === "binder")}
+          onClick={() => setTab("binder")}
+        >
+          Cards &amp; Digital Binder
+        </button>
       </div>
+      {tab === "customize" ? (
+        <ExtrasView profile={profile} go={go} />
+      ) : (
+        <DigitalBinderView />
+      )}
     </div>
   );
 }

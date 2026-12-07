@@ -1525,6 +1525,11 @@ export const memberSealedPacks = sqliteTable("member_sealed_packs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   profileId: integer("profile_id").notNull(),
   orderId: text("order_id").notNull().default(""),
+  // Which pack product this sealed pack is (Dec 7, 2026): the
+  // opening experience renders that product's own wrapper — tier
+  // and branch packs carry their identity. Rows from before this
+  // column default to "" and are mystery-pack twins.
+  productId: text("product_id").notNull().default(""),
   cardIdsJson: text("card_ids_json").notNull().default("[]"),
   openedAt: integer("opened_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
