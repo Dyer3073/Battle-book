@@ -208,6 +208,32 @@ export function OutpostView({
   const isActive = (p: OutpostProduct) => overrides.get(p.id)?.active ?? true;
   const overridePrice = (p: OutpostProduct) => overrides.get(p.id)?.priceCents ?? null;
 
+  // Legends Cards hub (Christian, Dec 7, 2026: the card packs took
+  // up too much space in the shop — condensed, the same call he made
+  // for the preview, ported here): the pack counter and the
+  // collection no longer sit fully expanded on the shop page. They
+  // live in one compact hub right under the area nav — two summary
+  // rows (Digital Packs with the tier price range and any sealed
+  // packs waiting; My Collection with the collected count) that
+  // expand in place, one panel at a time. The full counter and
+  // collection are unchanged inside: same SKUs, posted odds, floor
+  // guarantees, prices, dual-format rule, and full-screen opening.
+  const [cardsPanel, setCardsPanel] = useState<"packs" | "collection" | null>(null);
+  const extrasQ = useExtrasState();
+  const sealedCount = extrasQ.data?.sealedPacks.length ?? 0;
+  const cardCounts = new Map<string, number>(
+    (extrasQ.data?.digitalCards ?? []).map((c) => [c.cardId, c.count]),
+  );
+  const collectedCount =
+    LEGENDS_CARDS.filter((c) => (cardCounts.get(c.id) ?? 0) > 0).length +
+    LEGENDS_SECRET_CARDS.filter((c) => (cardCounts.get(c.id) ?? 0) > 0).length;
+  const totalCards = LEGENDS_CARDS.length + LEGENDS_SECRET_CARDS.length;
+  const packPriceCents = PACK_TIER_DISPLAY.map((t) => t.priceCents);
+  const openCardsPanel = (panel: "packs" | "collection") => {
+    setCardsPanel(panel);
+    requestAnimationFrame(() => scrollToId("outpost-cards"));
+  };
+
   return (
     <div>
       <SectionHead
@@ -242,10 +268,11 @@ export function OutpostView({
         <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-shop")}>
           Shop
         </button>
-        <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-packs")}>
+        <button type="button" className={btnGhost} onClick={() => openCardsPanel("packs")}>
           Digital Packs
+          {sealedCount > 0 ? ` (${sealedCount} sealed)` : ""}
         </button>
-        <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-collection")}>
+        <button type="button" className={btnGhost} onClick={() => openCardsPanel("collection")}>
           My Collection
         </button>
         <button type="button" className={btnGhost} onClick={() => scrollToId("outpost-gear")}>
@@ -264,18 +291,106 @@ export function OutpostView({
         ) : null}
       </nav>
 
+      {/* Legends Cards hub: the pack counter and the collection,
+          folded into two summary rows so they stop crowding out the
+          shop. Expanding a row shows the full counter / collection
+          in place, one panel at a time. */}
+      <div
+        id="outpost-cards"
+        className="mb-8 scroll-mt-4 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-3"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip tone="official">LEGENDS CARDS</Chip>
+          <h4 className="font-display text-base font-bold text-[var(--text)]">
+            Legends Cards — packs &amp; your collection
+          </h4>
+          <span className="text-sm text-[var(--dim)]">
+            Five cards a pack, five tiers ({money(Math.min(...packPriceCents))}–
+            {money(Math.max(...packPriceCents))}) — tap Digital Packs to see all the packs.
+          </span>
+        </div>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            aria-expanded={cardsPanel === "packs"}
+            aria-controls="outpost-cards-packs-panel"
+            onClick={() => setCardsPanel(cardsPanel === "packs" ? null : "packs")}
+            className={`flex items-center justify-between gap-3 rounded-[var(--radius)] p-3 text-left ${
+              cardsPanel === "packs"
+                ? "border-2 border-[var(--accent)] bg-[var(--surface2)]"
+                : "border border-[var(--border)] bg-[var(--surface)]"
+            }`}
+          >
+            <span>
+              <span className="font-display block text-base font-bold text-[var(--text)]">
+                Digital Packs
+                {sealedCount > 0 ? (
+                  <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold text-[var(--accent-text)]">
+                    {sealedCount} sealed
+                  </span>
+                ) : null}
+              </span>
+              <span className="block text-sm text-[var(--dim)]">
+                {sealedCount > 0
+                  ? `${sealedCount} sealed pack${sealedCount === 1 ? "" : "s"} waiting to tear open`
+                  : "Pick a tier and a branch — tear one open here"}
+              </span>
+            </span>
+            <span aria-hidden="true" className="text-lg font-bold text-[var(--accent-word)]">
+              {cardsPanel === "packs" ? "▴" : "▾"}
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-expanded={cardsPanel === "collection"}
+            aria-controls="outpost-cards-collection-panel"
+            onClick={() => setCardsPanel(cardsPanel === "collection" ? null : "collection")}
+            className={`flex items-center justify-between gap-3 rounded-[var(--radius)] p-3 text-left ${
+              cardsPanel === "collection"
+                ? "border-2 border-[var(--accent)] bg-[var(--surface2)]"
+                : "border border-[var(--border)] bg-[var(--surface)]"
+            }`}
+          >
+            <span>
+              <span className="font-display block text-base font-bold text-[var(--text)]">
+                My Collection
+              </span>
+              <span className="block text-sm text-[var(--dim)]">
+                {collectedCount} / {totalCards} collected — search and filter the set
+              </span>
+            </span>
+            <span aria-hidden="true" className="text-lg font-bold text-[var(--accent-word)]">
+              {cardsPanel === "collection" ? "▴" : "▾"}
+            </span>
+          </button>
+        </div>
+        {cardsPanel === "packs" ? (
+          <div
+            id="outpost-cards-packs-panel"
+            className="mt-3 border-t border-[var(--border)] pt-3"
+          >
+            <DigitalPacksCounter
+              overridePrice={overridePrice}
+              checkoutEnabled={checkoutEnabled}
+              profile={profile}
+            />
+          </div>
+        ) : null}
+        {cardsPanel === "collection" ? (
+          <div
+            id="outpost-cards-collection-panel"
+            className="mt-3 border-t border-[var(--border)] pt-3"
+          >
+            <MyCollectionSection />
+          </div>
+        ) : null}
+      </div>
+
       <section id="outpost-shop" aria-label="Shop" className="mb-10">
         <AreaHead
           title="Shop — sold by The Outpost"
           sub="These items are ordered and tracked right here. Prices marked PLACEHOLDER are starting defaults the shop owner can change in the Maker Queue — the price on your order is the price when you placed it."
         />
-        <div id="outpost-packs" aria-label="Legends Digital Packs counter" className="mb-8">
-          <DigitalPacksCounter
-            overridePrice={overridePrice}
-            checkoutEnabled={checkoutEnabled}
-            profile={profile}
-          />
-        </div>
         <ShopArea
           products={OUTPOST_PRODUCTS.filter(isActive)
             .filter((p) => !EXTRAS_CATALOG_PRODUCT_IDS.includes(p.id))
@@ -296,14 +411,6 @@ export function OutpostView({
             page shows the design and its price, and no coin can be ordered.
           </p>
         </div>
-      </section>
-
-      <section id="outpost-collection" aria-label="My Collection" className="mb-10">
-        <AreaHead
-          title="My Collection"
-          sub="Your Legends cards, right here in the shop — the same search and filters as the Digital Binder. Owned cards stand in full color; the rest of the set waits in grey; secret cards stay hidden until you pull one."
-        />
-        <MyCollectionSection />
       </section>
 
       <section id="outpost-gear" aria-label="Gear Search" className="mb-10">

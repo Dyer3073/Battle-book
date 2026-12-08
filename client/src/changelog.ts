@@ -58,6 +58,16 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 7, 2026 — The shop's card packs, condensed ──
+  {
+    id: "wc-shop-cards-hub",
+    date: "2026-12-07", dateLabel: "Dec 7, 2026", at: Date.UTC(2026, 11, 7, 23, 59, 30),
+    tag: "IMPROVED",
+    title: "The Outpost's card packs no longer crowd the shop",
+    line: "The Digital Packs counter and My Collection used to sit fully expanded across the shop page. They now live in one compact Legends Cards hub right under the shop's area nav: a Digital Packs row showing the $2.99–$14.99 tier range (and how many sealed packs you have waiting) and a My Collection row with your collected count — tap either row and the full counter or collection opens in place. Same packs, same posted odds and floor guarantees, same dual-format rule, same full-screen opening — just folded up until you ask for them.",
+    view: "outpost", openIn: M,
+  },
+
   // ── Dec 7, 2026 — The Trials Wall moves to the Trials page ──
   {
     id: "wc-trials-wall-move",
