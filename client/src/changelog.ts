@@ -58,6 +58,16 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 7, 2026 — The Trials Wall moves to the Trials page ──
+  {
+    id: "wc-trials-wall-move",
+    date: "2026-12-07", dateLabel: "Dec 7, 2026", at: Date.UTC(2026, 11, 7, 23, 59, 0),
+    tag: "IMPROVED",
+    title: "The Trials Wall moved to the Trials page",
+    line: "Your Trials Wall — all eleven Trial ribbons in rarity order, earned in full color with their proof labels — now hangs at the top of the Trials page in Fitness, where the Trials themselves live. It no longer sits under your profile on Home; the Trials page is its only home now.",
+    view: "fitness", openIn: M,
+  },
+
   // ── Dec 7, 2026 — Tier & branch packs, the pack counter, the opening ──
   {
     id: "wc-tier-branch-packs",

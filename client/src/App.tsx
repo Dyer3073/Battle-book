@@ -28,7 +28,7 @@ import FitnessCalcView from "./FitnessCalcView";
 import { ExerciseLibraryView, StretchingView, WarmupView, type FitKind } from "./FitnessDepth";
 import { NutritionView, type NutFocus } from "./NutritionView";
 import { RunTrackerView } from "./RunTrackerView";
-import { TrialsView, TrialsWall } from "./TrialsView";
+import { TrialsView } from "./TrialsView";
 import { PLAN_LINKS, exerciseById } from "./exercises";
 import { SERVICE_THEMES, branchKeyOf } from "./theming";
 import { BinderCover, JobLayerBlock, MastheadEmblem, ThemePanel } from "./ThemeBits";
@@ -6432,11 +6432,9 @@ function HomeView({
         ) : null}
       </section>
 
-      {/* The Trials Wall (Dec 7, 2026): the member's eleven Trial
-          ribbons in rarity order, right under the profile — the
-          public-facing record of the Trials, each with its rarity and
-          proof label. The Trials themselves live in Fitness. */}
-      <TrialsWall />
+      {/* The Trials Wall moved to the Trials page (Dec 7, 2026,
+          Christian's order — Trials page only, no copy left on the
+          profile/Home). It renders inside TrialsView now. */}
 
       {/* The Outpost on Home (Dec 5, 2026): the shop moved up from
           More → Field Tools to a featured Home card, alongside the

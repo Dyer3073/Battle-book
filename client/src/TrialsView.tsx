@@ -174,6 +174,9 @@ export function TrialsView() {
           The Trials couldn't load. Check your connection and try again.
         </p>
       )}
+      {/* The Trials Wall lives on the Trials page (moved off the
+          member profile/Home Dec 7, 2026 — Trials page only). */}
+      <TrialsWall />
       <ul className="mt-4 space-y-3">
         {ordered.map((trial) => {
           const completion = state ? bestCompletion(state.completions, trial.id) : null;
@@ -227,9 +230,11 @@ export function TrialsView() {
 }
 
 /* ---------------------------- Trials Wall -------------------------- */
-/* On the member profile (Home): all eleven Trial ribbons in rarity
- * order, LEGENDARY first — earned in full color with rarity + proof
- * label, unearned dimmed with the requirement printed. */
+/* On the Trials page (moved here from the member profile/Home on
+ * Dec 7, 2026 at Christian's order — Trials page only): all eleven
+ * Trial ribbons in rarity order, LEGENDARY first — earned in full
+ * color with rarity + proof label, unearned dimmed with the
+ * requirement printed. */
 
 export function TrialsWall() {
   const stateQ = useTrialsState();
