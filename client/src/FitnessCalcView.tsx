@@ -159,7 +159,7 @@ function TimeField({
   return (
     <div>
       <label htmlFor={id} className={labelCls}>{label}</label>
-      <input id={id} aria-label={label} type="text" inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={inputCls} />
+      <input id={id} aria-label={label} type="text" inputMode="text" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={inputCls} />
     </div>
   );
 }

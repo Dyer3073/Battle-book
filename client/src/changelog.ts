@@ -58,6 +58,16 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 8, 2026 — Fitness calculator time entry, fixed ──
+  {
+    id: "wc-pft-time-entry",
+    date: "2026-12-08", dateLabel: "Dec 8, 2026", at: Date.UTC(2026, 11, 8, 14, 30, 0),
+    tag: "CORRECTED",
+    title: "Fitness calculator times — type them the way you say them",
+    line: "The time fields in the Fitness Calculators (PFT plank and 3-mile run, CFT Movement to Contact and Maneuver Under Fire, and every other timed event) take a colon now — 3:45, 20:00 — and they also read bare digits the way a stopwatch does: type 345 and it scores a 3:45, type 2000 and it scores a 20:00. Before this fix the fields fought the colon and read bare digits as total seconds, so a 3:45 plank typed as 345 scored as 5:45 and a 20:00 run typed as 2000 scored as 33:20. The scoring tables themselves never changed — only how your typed time is read. (Reported from the fleet — thank you, Gunny.)",
+    view: "fitness", openIn: MF,
+  },
+
   // ── Dec 7, 2026 — The shop's card packs, condensed ──
   {
     id: "wc-shop-cards-hub",

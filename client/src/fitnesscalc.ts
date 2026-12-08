@@ -23,10 +23,22 @@
 export function parseTimeToSeconds(raw: string): number | null {
   const t = raw.trim();
   if (!t) return null;
-  if (/^\d+$/.test(t)) return Number(t);
   const m = t.match(/^(\d+):([0-5]?\d)$/);
-  if (!m) return null;
-  return Number(m[1]) * 60 + Number(m[2]);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  if (/^\d+$/.test(t)) {
+    // Bare digits are read the way a human means them on a stopwatch:
+    // the last two digits are the seconds, the digits before them the
+    // minutes — "345" = 3:45, "2000" = 20:00, "130" = 1:30, "45" = 0:45.
+    // (Reading them as total seconds was the Dec 2026 PFT bug: a 3:45
+    // plank typed as 345 scored as 5:45, a 20:00 run typed as 2000
+    // scored as 33:20.) When the last two digits can't be seconds
+    // (60–99, e.g. "90"), the whole number is total seconds.
+    const secPart = Number(t.slice(-2));
+    if (secPart <= 59 && t.length > 2) return Number(t.slice(0, -2)) * 60 + secPart;
+    if (secPart <= 59) return secPart;
+    return Number(t);
+  }
+  return null;
 }
 
 export function fmtTime(totalSeconds: number): string {
