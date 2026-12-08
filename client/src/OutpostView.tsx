@@ -84,7 +84,7 @@ import {
   type LegendsCard,
 } from "./legendsCards";
 import { LegendsCollectionGrid, SealedPacks, useExtrasState } from "./ExtrasView";
-import { FoilPack } from "./PackOpening";
+import { FoilPack, PackOpeningExperience } from "./PackOpening";
 import { packIdentity } from "./packs";
 
 /** The tier & branch pack SKUs: sold from the Digital Packs
@@ -668,6 +668,52 @@ function LegendsSetGallery() {
   );
 }
 
+/* ------------- Creator test opening (Digital Packs) ------------- */
+// Free pack opening for testing the full card pool while checkout
+// is closed (Christian, Dec 8, 2026) — gated by the EXISTING
+// Creator Portal credential, never open to everyone. The counter
+// below takes the creator code and unlocks through the portal's
+// own creatorLogin (same server check, same lockout ladder); the
+// session token lives in sessionStorage under the portal's key and
+// never leaves the tab. Every test open is re-verified on the
+// server by testOpenLegendsPack — this UI state only decides
+// whether the buttons show.
+
+const CREATOR_TOKEN_KEY = "bb-creator-token";
+
+function readCreatorToken(): string {
+  try {
+    return window.sessionStorage.getItem(CREATOR_TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function storeCreatorToken(token: string): void {
+  try {
+    if (token) window.sessionStorage.setItem(CREATOR_TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(CREATOR_TOKEN_KEY);
+  } catch {
+    /* sessionStorage unavailable — the unlock lasts this render only */
+  }
+}
+
+/** The same per-device fingerprint the Creator Portal sends with
+ * its logins (same localStorage key), so the gate's attempt log
+ * sees one device identity across both doors. */
+function creatorDeviceKey(): string {
+  try {
+    let key = window.localStorage.getItem("bb-creator-device-key");
+    if (!key) {
+      key = `device-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+      window.localStorage.setItem("bb-creator-device-key", key);
+    }
+    return key;
+  } catch {
+    return "unknown-device";
+  }
+}
+
 /* --------------------- Digital Packs counter --------------------- */
 // The shop's pack counter (Dec 7, 2026, ported from the preview):
 // "Legends Digital Packs — tear them open here." The member's
@@ -690,9 +736,54 @@ function DigitalPacksCounter({
   profile: Profile;
 }) {
   const extrasQ = useExtrasState();
+  const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = selectedId ? (OUTPOST_PRODUCT_BY_ID.get(selectedId) ?? null) : null;
   const sealed = extrasQ.data?.sealedPacks ?? [];
+  // Creator test opening: unlocked by the creator code (checked on
+  // the server by creatorLogin; every draw re-verified server-side
+  // by testOpenLegendsPack). Only exists while checkout is closed.
+  const [creatorToken, setCreatorToken] = useState<string>(() => readCreatorToken());
+  const [codeInput, setCodeInput] = useState("");
+  const [unlockError, setUnlockError] = useState("");
+  const [testError, setTestError] = useState("");
+  const [testOpening, setTestOpening] = useState<{ packId: number; productId: string } | null>(
+    null,
+  );
+  const testUnlocked = !checkoutEnabled && creatorToken !== "";
+  const unlock = useMutation({
+    mutationFn: () => api.creatorLogin({ code: codeInput, deviceKey: creatorDeviceKey() }),
+    onSuccess: (res) => {
+      if (res.ok && res.token) {
+        storeCreatorToken(res.token);
+        setCreatorToken(res.token);
+        setCodeInput("");
+        setUnlockError("");
+      } else {
+        setUnlockError(res.message || "That code didn't work.");
+      }
+    },
+    onError: (err) =>
+      setUnlockError(err instanceof Error ? err.message : "That code didn't work."),
+  });
+  const testOpen = useMutation({
+    mutationFn: (productId: string) =>
+      api.testOpenLegendsPack({ token: creatorToken, productId }),
+    onSuccess: (res) => {
+      setTestError("");
+      setTestOpening({ packId: res.packId, productId: res.productId });
+    },
+    onError: (err) => {
+      const message = err instanceof Error ? err.message : "The test open didn't go through.";
+      if (message.includes("Creator sign-in required")) {
+        storeCreatorToken("");
+        setCreatorToken("");
+        setTestError("That creator session ended — enter the code again to keep test opening.");
+      } else {
+        setTestError(message);
+      }
+    },
+  });
   return (
     <div className="rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
       <h4 className="font-display text-lg font-bold text-[var(--text)]">
@@ -704,6 +795,62 @@ function DigitalPacksCounter({
         Legendary rate and are never in the posted odds. A pack you buy seals here (and in the
         Digital Binder) until you tear it open.
       </p>
+      {!checkoutEnabled ? (
+        <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface2)] p-3">
+          {testUnlocked ? (
+            <p className="text-sm text-[var(--text)]" role="status">
+              <strong>Creator test opening is ON</strong> in this tab \u2014 every pack below
+              carries a free test open at the same posted odds, and the pulls land in your
+              collection. It ends when this tab closes.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-[var(--text)]">
+                <strong>Creator test opening:</strong> while checkout is closed, the creator
+                code unlocks free test opens of any pack \u2014 the same server draw at the same
+                posted odds, pulls filed in the collection. Everyone else sees only the normal
+                order form below.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="text-sm font-bold text-[var(--text)]" htmlFor="pack-test-code">
+                  Creator code
+                </label>
+                <input
+                  id="pack-test-code"
+                  type="password"
+                  autoComplete="off"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && codeInput !== "" && !unlock.isPending) {
+                      unlock.mutate();
+                    }
+                  }}
+                  className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
+                />
+                <button
+                  type="button"
+                  className={`${btnPrimary} px-3 py-2 text-sm`}
+                  disabled={codeInput === "" || unlock.isPending}
+                  onClick={() => unlock.mutate()}
+                >
+                  {unlock.isPending ? "Checking\u2026" : "Unlock free test opening"}
+                </button>
+              </div>
+              {unlockError ? (
+                <p className="mt-2 text-sm font-semibold text-[var(--accent-word)]" role="alert">
+                  {unlockError}
+                </p>
+              ) : null}
+            </>
+          )}
+          {testError ? (
+            <p className="mt-2 text-sm font-semibold text-[var(--accent-word)]" role="alert">
+              {testError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <div className="mt-4">
         <SealedPacks packs={sealed} />
       </div>
@@ -727,23 +874,38 @@ function DigitalPacksCounter({
               const identity = packIdentity(id);
               const active = selectedId === id;
               return (
-                <button
+                <div
                   key={id}
-                  type="button"
-                  aria-label={`${product.title} \u2014 ${money(price)}`}
-                  aria-pressed={active}
-                  onClick={() => setSelectedId(active ? null : id)}
                   className={`flex w-28 flex-col items-center rounded-[var(--radius)] border bg-[var(--surface2)] p-2 text-center ${
                     active ? "border-2 border-[var(--accent)]" : "border-[var(--border)]"
                   }`}
                 >
-                  <FoilPack identity={identity} width={72} />
-                  <span className="mt-2 text-xs font-bold leading-tight text-[var(--text)]">
-                    {entry.label}
-                  </span>
-                  <span className="text-xs text-[var(--dim)]">{tier.label} pack</span>
-                  <span className="mt-1 text-sm font-bold text-[var(--text)]">{money(price)}</span>
-                </button>
+                  <button
+                    type="button"
+                    aria-label={`${product.title} \u2014 ${money(price)}`}
+                    aria-pressed={active}
+                    onClick={() => setSelectedId(active ? null : id)}
+                    className="flex flex-col items-center"
+                  >
+                    <FoilPack identity={identity} width={72} />
+                    <span className="mt-2 text-xs font-bold leading-tight text-[var(--text)]">
+                      {entry.label}
+                    </span>
+                    <span className="text-xs text-[var(--dim)]">{tier.label} pack</span>
+                    <span className="mt-1 text-sm font-bold text-[var(--text)]">{money(price)}</span>
+                  </button>
+                  {testUnlocked ? (
+                    <button
+                      type="button"
+                      aria-label={`Test open the ${product.title} free`}
+                      className={`${btnPrimary} mt-2 px-2 py-1.5 text-xs`}
+                      disabled={testOpen.isPending}
+                      onClick={() => testOpen.mutate(id)}
+                    >
+                      Test open \u2014 free
+                    </button>
+                  ) : null}
+                </div>
               );
             })}
           </div>
@@ -763,6 +925,20 @@ function DigitalPacksCounter({
           moment the order lands.
         </p>
       )}
+      {testOpening ? (
+        <PackOpeningExperience
+          identity={packIdentity(testOpening.productId)}
+          onOpen={async () => {
+            const res = await api.openSealedDigitalPack({ packId: testOpening.packId });
+            void queryClient.invalidateQueries({ queryKey: ["extras-state"] });
+            return res.cardIds;
+          }}
+          onClose={() => {
+            setTestOpening(null);
+            void queryClient.invalidateQueries({ queryKey: ["extras-state"] });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

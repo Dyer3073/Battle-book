@@ -58,6 +58,16 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 8, 2026 — Creator test opening for Legends packs ──
+  {
+    id: "wc-pack-test-open",
+    date: "2026-12-08", dateLabel: "Dec 8, 2026", at: Date.UTC(2026, 11, 8, 16, 0, 0),
+    tag: "NEW",
+    title: "Creator test opening for Legends packs",
+    line: "While checkout is closed, the Digital Packs counter in The Outpost takes the creator code: enter it and every pack — all five tiers and every branch pack — gains a free test open, drawn on the server at the same posted odds and floor guarantees as a bought pack and torn open through the same full-screen reveal, with the pulls filed into the collection. No code, no test opens: everyone else sees only the normal order form, and the code is verified on the server for every single pack.",
+    view: "outpost", openIn: M,
+  },
+
   // ── Dec 8, 2026 — Fitness calculator time entry, fixed ──
   {
     id: "wc-pft-time-entry",

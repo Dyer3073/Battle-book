@@ -9847,6 +9847,49 @@ export const Actions = {
     },
   }),
 
+  testOpenLegendsPack: defineAction({
+    description:
+      "Creator-only FREE test opening of a Legends pack (Dec 8, 2026): while Outpost checkout is closed, the creator can test-open any pack product (the mystery pack, the digital pack, and the 35 tier/branch SKUs) against the full card pool. It is gated by the EXISTING Creator Portal credential — the caller must hold a live creator session (the shop's Digital Packs counter unlocks one with the creator code via creatorLogin, lockout ladder and all) and requireCreator verifies that session on the server on EVERY call: no session, no draw. The draw is the exact order-time server draw (drawLegendsPackFor — posted tier odds, floor guarantees, branch pools, the secret share riding inside the Legendary rate), sealed into the member's binder as a sealed pack with orderId 'CREATOR-TEST' and opened through the same openSealedDigitalPack reveal as a purchased pack, so the pulls land in the collection exactly like bought ones. No order is created and no price is charged; the paid purchase flow is untouched, and the action refuses outright once checkout opens.",
+    request: z.object({ token: creatorTokenArg, productId: z.string().min(1).max(80) }),
+    response: z.object({ ok: z.literal(true), packId: z.number(), productId: z.string() }),
+    async handler(
+      ctx,
+      args,
+    ): Promise<{ ok: true; packId: number; productId: string }> {
+      if (OUTPOST_CHECKOUT_ENABLED) {
+        throw new Error("Free test opening is closed — checkout is open.");
+      }
+      const { credential } = await requireCreator(ctx, args.token);
+      const db = ctx.db<typeof schema>();
+      const me = await currentProfileRow(ctx);
+      if (!me) throw new Error("Set up your profile first.");
+      if (!PACK_PRODUCT_SPECS.has(args.productId)) {
+        throw new Error("That isn't a Legends pack.");
+      }
+      const draw = drawLegendsPackFor(args.productId);
+      const inserted = await db
+        .insert(schema.memberSealedPacks)
+        .values({
+          profileId: me.id,
+          orderId: "CREATOR-TEST",
+          productId: args.productId,
+          cardIdsJson: JSON.stringify(draw),
+        })
+        .returning({ id: schema.memberSealedPacks.id });
+      const packId = inserted[0]?.id;
+      if (!packId) throw new Error("The test pack didn't seal — try again.");
+      await writeCreatorAudit(ctx, {
+        credentialId: credential.id,
+        actorProfileId: me.id,
+        action: "pack_test_open",
+        targetType: "pack",
+        targetId: args.productId,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, packId, productId: args.productId };
+    },
+  }),
+
   equipCosmetic: defineAction({
     description:
       "Equips (or, with an empty cosmeticId, unequips) one of the signed-in member's OWN cosmetics in its slot: frame, banner, plate, or theme. Equipping a cosmetic the member does not own is refused — ownership comes only from an order grant. The free default theme (theme-default) can always be equipped; it is how a member takes a paid theme off. Poster styles are not equipped here — the poster maker reads ownership directly.",

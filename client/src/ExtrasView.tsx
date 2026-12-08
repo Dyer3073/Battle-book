@@ -827,7 +827,8 @@ export function SealedPacks({ packs }: { packs: SealedPackInfo[] }) {
               <FoilPack identity={identity} width={104} />
               <p className="mt-2 text-xs font-bold text-[var(--text)]">{identity.title}</p>
               <p className="text-xs text-[var(--dim)]">
-                {p.cardCount} cards \u00b7 order {p.orderId}
+                {p.cardCount} cards \u00b7{" "}
+                {p.orderId === "CREATOR-TEST" ? "free creator test pack" : `order ${p.orderId}`}
               </p>
               <button
                 type="button"
