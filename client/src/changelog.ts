@@ -58,6 +58,16 @@ const ALL: ShellTrack[] = ["member", "spouse", "future"];
 
 /** Newest first. Within a date, later builds sit above earlier ones. */
 export const CHANGELOG: ChangeEntry[] = [
+  // ── Dec 9, 2026 — Legendary and secret pulls reveal last ──
+  {
+    id: "wc-pack-reveal-finale",
+    date: "2026-12-09", dateLabel: "Dec 9, 2026", at: Date.UTC(2026, 11, 9, 12, 0, 0),
+    tag: "IMPROVED",
+    title: "Legendary and secret pulls save themselves for the end",
+    line: "When you tear a pack open now, the regular cards reveal first, the Legendary cards come at the end, and a secret card reveals after them — a secret is always the very last card in the pack, no matter what order the pack was drawn in. Legendary and secret reveals also spin for double the time of any other card (1.8 seconds against 0.9), and because the order is set when the pack opens, packs you sealed before this change reorder too. The cards, the odds, and the draw never changed — only the reveal. A Legendary still fires the gold screen, fireworks, and anthem; a secret keeps its own black-and-red reveal.",
+    view: "outpost", openIn: M,
+  },
+
   // ── Dec 8, 2026 — Creator test opening for Legends packs ──
   {
     id: "wc-pack-test-open",

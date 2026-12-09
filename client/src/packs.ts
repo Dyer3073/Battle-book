@@ -117,7 +117,7 @@ export function packIdentity(productId: string): PackIdentity {
     const tierColor = LEGENDS_TIER_BY_ID.get(tier)?.color ?? "#d4af37";
     let guarantee = disp?.guarantee ?? "";
     if (branch && tier === "legendary" && !branchPoolHasTier(branch, "legendary")) {
-      guarantee = "Slot 1 is always this branch's best pull \u2014 its pool holds no numbered Legendary yet.";
+      guarantee = "Always holds this branch's best pull \u2014 its pool holds no numbered Legendary yet; secret cards still hide in Legendary slots and reveal last.";
     }
     if (branch) {
       const style = PACK_BRANCH_STYLES[branch];

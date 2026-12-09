@@ -16,6 +16,15 @@
 // secret pull gets its own black-and-red drama — the screen falls
 // near-black, the card pulses crimson — and never the Legendary
 // celebration: SECRET sits above Legendary.
+//
+// Reveal order (Christian, Dec 9, 2026): no matter how the pack
+// was drawn, Legendary cards reveal at the end of the pack and
+// secret cards after them — a secret is always the very last
+// card. The sort happens HERE, at reveal time, so packs sealed
+// before this rule reorder too. A Legendary or secret card also
+// spins for double the time of any other card (1.8s vs 0.9s).
+// Cards, odds, and the draw itself are untouched — presentation
+// only.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -30,6 +39,27 @@ import type { PackIdentity } from "./packs";
 import anthemUrl from "./assets/sounds/anthem.mp3";
 
 const NUMBERED_BY_ID = new Map<string, LegendsCard>(LEGENDS_CARDS.map((c) => [c.id, c]));
+
+/** Finale rank for reveal order: secret cards reveal after
+ * Legendary cards, and both after every other card — so a secret
+ * is always the last card in the pack. Applied at reveal time, so
+ * it reorders packs sealed before the rule existed. The sort is
+ * stable: cards of the same rank keep their drawn order. */
+export function finaleRankOf(ref: LegendsCardRef | undefined): number {
+  if (!ref) return 0;
+  if (ref.secret) return 2;
+  if (ref.tier === "legendary") return 1;
+  return 0;
+}
+
+/** The pack's card ids in reveal order: regular cards first,
+ * Legendaries at the end, secrets after them (always last). */
+export function orderIdsForReveal(ids: string[]): string[] {
+  return ids
+    .map((id, slot) => ({ id, slot }))
+    .sort((a, b) => finaleRankOf(LEGENDS_CARD_BY_ID.get(a.id)) - finaleRankOf(LEGENDS_CARD_BY_ID.get(b.id)) || a.slot - b.slot)
+    .map((x) => x.id);
+}
 
 /* ------------------------------ Emblems ------------------------------ */
 // Simple line-art emblems drawn for the wrappers (packs.ts names
@@ -331,7 +361,7 @@ export function PackOpeningExperience({
     setStage("tearing");
     void onOpen()
       .then((ids) => {
-        setCardIds(ids);
+        setCardIds(orderIdsForReveal(ids));
         window.setTimeout(() => {
           setIndex(0);
           setShowBack(false);
@@ -441,10 +471,10 @@ export function PackOpeningExperience({
             style={{
               borderRadius: 12,
               animation: currentIsSecret
-                ? "bb-card-spin-in-slow 1.4s ease-out, bb-secret-pulse 2.2s ease-in-out infinite"
+                ? "bb-card-spin-in-finale 1.8s ease-out, bb-secret-pulse 2.2s ease-in-out infinite"
                 : currentIsLegendary
-                  ? "bb-card-spin-in 1.15s ease-out"
-                  : "bb-card-spin-in 0.8s ease-out",
+                  ? "bb-card-spin-in-finale 1.8s ease-out"
+                  : "bb-card-spin-in 0.9s ease-out",
             }}
           >
             <RevealCardImage cardRef={current} showBack={showBack} />

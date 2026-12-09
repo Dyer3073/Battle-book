@@ -468,7 +468,7 @@ export const PACK_TIER_DISPLAY: PackTierDisplay[] = [
     label: "Legendary",
     priceCents: 1499,
     oddsLine: "Common 20% · Uncommon 28% · Rare 26% · Epic 21% · Legendary 5%",
-    guarantee: "Slot 1 is always a Legendary card.",
+    guarantee: "Always holds a Legendary card, revealed at the end; a secret card reveals after it.",
   },
 ];
 
